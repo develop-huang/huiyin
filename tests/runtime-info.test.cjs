@@ -1,0 +1,32 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { CHANNEL, registerRuntimeInfo } = require('../src/main/services/transcription/runtime-info.cjs');
+
+test('only the trusted page can read the configured paths and local candidate', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'huiyin-runtime-info-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const modelPath = path.join(dir, 'custom-whisper');
+  const ttsCandidatePath = path.join(dir, 'local-tts');
+  fs.mkdirSync(modelPath); fs.mkdirSync(ttsCandidatePath);
+  const config = { pythonPath: path.join(dir, 'python'), modelPath, vadPath: path.join(dir, 'vad.jit'), workerPath: 'internal-path' };
+  const handlers = new Map();
+  const ipcMain = { handle: (key, handler) => handlers.set(key, handler), removeHandler: key => handlers.delete(key) };
+  const dispose = registerRuntimeInfo({ ipcMain, isAuthorized: event => event.trusted, config, ttsCandidatePath });
+  const call = handlers.get(CHANNEL);
+  assert.deepEqual(call({ trusted: false }), { ok: false });
+  const result = call({ trusted: true });
+  assert.equal(result.asr.modelPath, modelPath);
+  assert.equal(result.asr.modelName, 'custom-whisper');
+  assert.equal(result.asr.modelPresent, true);
+  assert.equal(result.asr.pythonPresent, false);
+  assert.equal(result.asr.vadPresent, false);
+  assert.deepEqual(result.ttsCandidate, { modelName: 'local-tts', modelPath: ttsCandidatePath });
+  assert.equal(JSON.stringify(result).includes('internal-path'), false);
+  fs.rmSync(ttsCandidatePath, { recursive: true });
+  assert.equal(call({ trusted: true }).ttsCandidate, null);
+  dispose();
+  assert.equal(handlers.has(CHANNEL), false);
+});

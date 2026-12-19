@@ -1,0 +1,31 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const http = require('node:http');
+const { registerRemoteAgent } = require('../src/main/services/agent/remote-agent.cjs');
+
+test('remote models and chat use saved encrypted configuration, and never reuse a key on another endpoint', async t => {
+ const seen=[];
+ const server=http.createServer((req,res)=>{let body=''; req.on('data',x=>body+=x);req.on('end',()=>{seen.push({url:req.url,auth:req.headers.authorization,body});res.setHeader('content-type','application/json');res.end(JSON.stringify(req.url.endsWith('/models')?{data:[{id:'demo-model'}]}:{choices:[{message:{content:'示例回答'}}]}));});});
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve)); t.after(()=>server.close());
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'huiyin-agent-test-')); t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const handlers=new Map(); const ipcMain={handle:(n,f)=>handlers.set(n,f),removeHandler:n=>handlers.delete(n)};
+ const safeStorage={isEncryptionAvailable:()=>true,encryptString:s=>Buffer.from(s.split('').reverse().join('')),decryptString:b=>b.toString().split('').reverse().join('')};
+ const dispose=registerRemoteAgent({ipcMain,isAuthorized:e=>e.trusted,configPath:path.join(dir,'config.json'),safeStorage}); t.after(dispose);
+ const call=(name,arg)=>handlers.get('huiyin:agent:'+name)({trusted:true},arg);
+ const base=`http://127.0.0.1:${server.address().port}/v1`;
+ assert.equal((await call('models',{url:base,key:'fictional-key'})).ok,false);
+ const result=await call('models',{url:base,key:'fictional-key',allowInsecure:true}); assert.deepEqual(result.models,['demo-model']);
+ assert.equal((await call('save',{url:base,key:'fictional-key',model:'demo-model'})).ok,true);
+ assert.equal(fs.readFileSync(path.join(dir,'config.json'),'utf8').includes('fictional-key'),false);
+ assert.equal((await call('status')).hasKey,true);
+ assert.equal((await call('models',{url:base+'changed',key:'',allowInsecure:true})).ok,false);
+ assert.equal((await call('ask',{question:'问题',context:'示例',allowInsecure:true})).text,'示例回答');
+ assert.equal((await call('ask',{question:'普通问题',context:'',allowInsecure:true})).text,'示例回答');
+ const general=JSON.parse(seen.at(-1).body); assert.equal(general.messages[1].content,'普通问题'); assert.doesNotMatch(general.messages[0].content,/只根据提供的会议文字/);
+ assert.deepEqual(seen.map(x=>x.url),['/v1/models','/v1/chat/completions','/v1/chat/completions']);
+ assert.ok(seen.every(x=>x.auth==='Bearer fictional-key'));
+ assert.equal((await handlers.get('huiyin:agent:status')({trusted:false})).ok,false);
+});

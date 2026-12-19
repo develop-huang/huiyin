@@ -7,6 +7,7 @@ import "./styles/styles.css";
 import "./styles/redesign.css";
 import "./styles/color-mode.css";
 import "./styles/meeting-views.css";
+import "./features/assistant/assistant.css";
 import App from "./App";
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

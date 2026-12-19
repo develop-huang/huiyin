@@ -1,86 +1,83 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   AudioLines,
   ChevronRight,
   FileText,
   LayoutGrid,
   Moon,
+  MessageCircle,
   Settings2,
   Sun,
 } from "lucide-react";
 import { HomePage } from "./features/home/HomePage";
 import { HistoryPage } from "./features/meetings/HistoryPage";
 import { MeetingPage } from "./features/meetings/MeetingPage";
+import { AgentChat } from "./features/assistant/AgentChat";
+import { useAgentChat } from "./features/assistant/useAgentChat";
+import { useMicrophoneListening } from "./features/meetings/useMicrophoneListening";
 import { SettingsPage } from "./features/settings/SettingsPage";
 import { uid } from "./shared/format";
-import { load } from "./shared/storage";
-import type { Meeting, Page, Settings } from "./shared/types";
-
-const defaults: Settings = {
-  provider: "",
-  url: "",
-  model: "",
-  effort: "medium",
-  instructions: "",
-  asrProvider: "",
-  asrModel: "",
-  ttsModel: "Qwen3-TTS-12Hz-1.7B-Base-8bit",
-  ttsPath: "",
-};
+import { load, loadMeetings } from "./shared/storage";
+import type { Meeting, Page } from "./shared/types";
 
 export default function App() {
+  const [initialMeetings] = useState(loadMeetings);
   const [meetings, setMeetings] = useState<Meeting[]>(() =>
-    load("huiyin.meetings", []),
+    initialMeetings.ok ? initialMeetings.meetings : [],
   );
+  const [meetingStorageError, setMeetingStorageError] = useState<
+    "invalid" | "unavailable" | null
+  >(() => (initialMeetings.ok ? null : initialMeetings.reason));
   const [mode, setMode] = useState<"light" | "dark">(() =>
     load<string>("huiyin.colorMode", "dark") === "light" ? "light" : "dark",
   );
-  const [settings, setSettings] = useState<Settings>(() => ({
-    ...defaults,
-    ...load("huiyin.settings", {}),
-  }));
   const [page, setPage] = useState<Page>("home");
   const [selected, setSelected] = useState("");
   const [summary, setSummary] = useState(false);
-  const [showConversation, setShowConversation] = useState(false);
   const [preview, setPreview] = useState(false);
   const [note, setNote] = useState("");
-  const [question, setQuestion] = useState("");
-  const questionRef = useRef<HTMLInputElement>(null);
   const [notice, setNotice] = useState("");
   const current = meetings.find((m) => m.id === selected);
+  const assistant = useAgentChat({
+    meeting: page === "meeting" ? current : undefined,
+    setNotice,
+  });
+  const listening = useMicrophoneListening({
+    meetingId: page === "meeting" && current ? current.id : null,
+    enabled: page === "meeting" && !!current && !meetingStorageError,
+    onTexts: (meetingId, texts) => {
+      if (meetingStorageError) return;
+      const notes = texts.filter((text) => typeof text === "string" && text.trim())
+        .map((text) => ({ id: uid(), text: text.trim(), time: Date.now() }));
+      if (notes.length) setMeetings((old) => old.map((m) =>
+        m.id === meetingId ? { ...m, notes: [...m.notes, ...notes] } : m,
+      ));
+    },
+  });
   useEffect(() => {
     document.documentElement.dataset.colorMode = mode;
-    localStorage.setItem("huiyin.colorMode", JSON.stringify(mode));
+    try {
+      localStorage.setItem("huiyin.colorMode", JSON.stringify(mode));
+    } catch {
+      // Theme remains usable even if browser storage is unavailable.
+    }
     window.huiyinWindow?.setColorMode(mode);
   }, [mode]);
   useEffect(() => {
-    localStorage.setItem("huiyin.meetings", JSON.stringify(meetings));
-  }, [meetings]);
+    if (meetingStorageError) return;
+    try {
+      localStorage.setItem("huiyin.meetings", JSON.stringify(meetings));
+    } catch {
+      setMeetingStorageError("unavailable");
+    }
+  }, [meetings, meetingStorageError]);
   useEffect(() => {
     if (!notice) return;
     const t = setTimeout(() => setNotice(""), 3000);
     return () => clearTimeout(t);
   }, [notice]);
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if (
-        (e.ctrlKey || e.metaKey) &&
-        e.shiftKey &&
-        e.code === "Space" &&
-        current &&
-        page === "meeting"
-      ) {
-        e.preventDefault();
-        setSummary(false);
-        setShowConversation(false);
-        requestAnimationFrame(() => questionRef.current?.focus());
-      }
-    };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  }, [current, page]);
   function createMeeting() {
+    if (meetingStorageError) return;
     const m: Meeting = {
       id: uid(),
       title: "新会议",
@@ -90,16 +87,15 @@ export default function App() {
     setMeetings((old) => [m, ...old]);
     setSelected(m.id);
     setSummary(false);
-    setShowConversation(false);
     setPage("meeting");
   }
   function openMeeting(m: Meeting) {
     setSelected(m.id);
     setSummary(false);
-    setShowConversation(false);
     setPage("meeting");
   }
   function updateMeeting(fn: (m: Meeting) => Meeting) {
+    if (meetingStorageError) return;
     setMeetings((old) => old.map((m) => (m.id === selected ? fn(m) : m)));
   }
   function addNote(e: FormEvent) {
@@ -110,11 +106,6 @@ export default function App() {
       notes: [...m.notes, { id: uid(), text: note.trim(), time: Date.now() }],
     }));
     setNote("");
-  }
-  function saveSettings(e: FormEvent) {
-    e.preventDefault();
-    localStorage.setItem("huiyin.settings", JSON.stringify(settings));
-    setNotice("设置已保存");
   }
   return (
     <div className="app">
@@ -159,13 +150,10 @@ export default function App() {
             </button>
           </nav>
           <div className="sidebar-bottom">
-            <div className="profile-mark">
-              <AudioLines size={18} />
-            </div>
-            <div>
-              <strong>会音助手</strong>
-              <small>让每次讨论都有回响</small>
-            </div>
+            <button className="sidebar-agent-entry" type="button" aria-label={assistant.open ? "收起会音助手" : "打开会音助手"} aria-expanded={assistant.open} aria-controls="agent-chat-panel" onClick={assistant.toggle}>
+              <span className="profile-mark"><AudioLines size={18} /></span>
+              <span className="sidebar-agent-copy"><strong>会音助手</strong><small>让每次讨论都有回响</small></span>
+            </button>
             <button
               className="mode-toggle"
               type="button"
@@ -192,9 +180,26 @@ export default function App() {
                       : "首页"}
               </span>
             </div>
-            <span className="bar-right">你的会议助手</span>
+            <button type="button" className="agent-chat-toggle" aria-expanded={assistant.open} aria-controls="agent-chat-panel" onClick={assistant.toggle}><MessageCircle size={16} />{assistant.open ? "收起助手" : "会音助手"}</button>
           </div>
           <main className={"content page-" + page}>
+            {meetingStorageError && (
+              <div
+                role="alert"
+                style={{
+                  marginBottom: "1rem",
+                  padding: "0.9rem 1rem",
+                  border: "1px solid #b45309",
+                  borderRadius: "0.5rem",
+                  background: "#fff7ed",
+                  color: "#7c2d12",
+                }}
+              >
+                {meetingStorageError === "invalid"
+                  ? "现有会议数据损坏或格式不正确，已暂停新建和修改，原数据会保留。请先备份并恢复数据。"
+                  : "会议数据无法读取或保存，本次更改可能未保存。已暂停新建和修改，请检查本地存储状态并保留现有数据。"}
+              </div>
+            )}
             {page === "home" && (
               <HomePage
                 meetings={meetings}
@@ -217,28 +222,27 @@ export default function App() {
                 updateMeeting={updateMeeting}
                 summary={summary}
                 setSummary={setSummary}
-                showConversation={showConversation}
-                setShowConversation={setShowConversation}
                 preview={preview}
                 setPreview={setPreview}
                 note={note}
                 setNote={setNote}
                 addNote={addNote}
-                question={question}
-                setQuestion={setQuestion}
-                questionRef={questionRef}
-                setNotice={setNotice}
+                listening={listening}
+                storageBlocked={!!meetingStorageError}
               />
             )}
             {page === "settings" && (
-              <SettingsPage
-                settings={settings}
-                setSettings={setSettings}
-                saveSettings={saveSettings}
-              />
+              <SettingsPage />
             )}
           </main>
         </div>
+        {assistant.open && <AgentChat
+          messages={assistant.messages} conversations={assistant.conversations}
+          activeConversation={assistant.conversationId} onNewConversation={assistant.newConversation}
+          onSelectConversation={assistant.setConversationId} meetingContext={assistant.hasMeetingContext}
+          busy={assistant.busy} question={assistant.question} setQuestion={assistant.setQuestion}
+          questionRef={assistant.questionRef} onSubmit={assistant.ask} onClose={assistant.close}
+        />}
       </div>
       {notice && (
         <div className="toast" role="status">

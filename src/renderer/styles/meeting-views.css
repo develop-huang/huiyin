@@ -63,3 +63,6 @@
     font-size: 12px;
   }
 }
+
+.content.page-meeting { max-width: 900px; padding: 43px 34px 65px; }
+.meeting-main { min-width: 0; }

@@ -31,7 +31,7 @@ export function HomePage({
           </span>
         </div>
         <div className="welcome-overline">YOUR MEETING COMPANION</div>
-        <h1>每一次讨论，都值得被听见</h1>
+        <h1>每一次讨论，都值得记录</h1>
         <p>专注于当下的交流，其余交给会音。</p>
         <button className="start-meeting" onClick={createMeeting}>
           <span>
