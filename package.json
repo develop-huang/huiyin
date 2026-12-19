@@ -1,0 +1,37 @@
+{
+  "name": "huiyin",
+  "version": "0.1.0",
+  "description": "会议听记与语音助手",
+  "main": "src/main/index.cjs",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "dev": "concurrently -k \"npm:dev:web\" \"npm:dev:electron\"",
+    "dev:web": "vite --host 127.0.0.1 --port 4178 --strictPort",
+    "dev:electron": "wait-on http://127.0.0.1:4178 && electron . --dev",
+    "build": "tsc --noEmit && vite build",
+    "start": "electron ."
+  },
+  "keywords": [],
+  "author": "",
+  "dependencies": {
+    "@astryxdesign/core": "^0.7.29",
+    "@astryxdesign/theme-matcha": "^0.7.29",
+    "@stylexjs/stylex": "^0.19.2",
+    "lucide-react": "^1.94.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "private": true,
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^4.7.0",
+    "concurrently": "^9.2.5",
+    "electron": "^39.8.10",
+    "typescript": "^5.9.3",
+    "vite": "^5.4.21",
+    "wait-on": "^9.5.1"
+  }
+}

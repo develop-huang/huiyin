@@ -1,0 +1,65 @@
+.meeting-views {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 2px;
+  flex-wrap: nowrap;
+  padding: 4px;
+  background: #1e1e22;
+  border: 1px solid #323238;
+  border-radius: 11px;
+  white-space: nowrap;
+}
+.meeting-views button {
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #95939d;
+  padding: 8px 13px;
+  line-height: 20px;
+  font-size: 13px;
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+.meeting-views button:hover {
+  color: #e8e4ed;
+}
+.meeting-views button[aria-pressed="true"] {
+  color: #f7f4ff;
+  background: #484052;
+  box-shadow: 0 1px 4px #0004;
+  font-weight: 600;
+}
+.meeting-views button:focus-visible {
+  outline: 2px solid #b89de9;
+  outline-offset: 1px;
+}
+:root[data-color-mode="light"] .meeting-views {
+  background: #f0edf3;
+  border-color: #e6e1ea;
+}
+:root[data-color-mode="light"] .meeting-views button {
+  color: #817a88;
+}
+:root[data-color-mode="light"] .meeting-views button:hover {
+  color: #4c405b;
+}
+:root[data-color-mode="light"] .meeting-views button[aria-pressed="true"] {
+  background: white;
+  color: #674a94;
+  box-shadow: 0 1px 4px #50405a20;
+}
+@media (max-width: 900px) {
+  .meeting-views {
+    justify-content: flex-start;
+  }
+}
+@media (max-width: 480px) {
+  .meeting-views button {
+    padding-left: 9px;
+    padding-right: 9px;
+    font-size: 12px;
+  }
+}
