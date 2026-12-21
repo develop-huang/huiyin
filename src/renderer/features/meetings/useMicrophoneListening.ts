@@ -2,16 +2,18 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { startMicrophoneCapture } from "./audio/microphone";
 
 type ListeningState = "idle" | "starting" | "listening" | "stopping" | "error";
+type StopResult = { ok: boolean; error?: string };
 type Session = {
   meetingId: string;
   abort: AbortController;
   capture?: { stop: () => Promise<void> };
   starting: Promise<boolean>;
-  stopPromise?: Promise<void>;
+  stopPromise?: Promise<StopResult>;
   tail: Promise<void>;
   pending: number;
   closing: boolean;
   failed: boolean;
+  error?: string;
 };
 
 /** A single microphone session; asynchronous results remain bound to its meeting. */
@@ -31,8 +33,8 @@ export function useMicrophoneListening({ meetingId, enabled, onTexts }: {
 
   const stop = useCallback((reason?: string) => {
     const session = current.current;
-    if (!session) { if (reason) { showError(reason); update("error"); } return Promise.resolve(); }
-    if (reason) { session.failed = true; showError(reason); }
+    if (!session) { if (reason) { showError(reason); update("error"); } return Promise.resolve<StopResult>({ ok: !reason, error: reason }); }
+    if (reason) { session.failed = true; session.error = reason; showError(reason); }
     if (session.stopPromise) return session.stopPromise;
     session.closing = true;
     update("stopping");
@@ -53,24 +55,27 @@ export function useMicrophoneListening({ meetingId, enabled, onTexts }: {
         }
       } catch {
         session.failed = true;
-        showError(reason || "停止听记时出错，部分音频可能未转写。");
+        session.error ||= "停止听记时出错，部分音频可能未转写。";
+        showError(session.error);
       } finally {
         session.abort.abort();
         if (current.current === session) current.current = null;
         update(session.failed ? "error" : "idle");
       }
+      return { ok: !session.failed, error: session.error };
     });
     return session.stopPromise;
   }, []);
 
-  const start = useCallback(async () => {
-    if (!enabled || !meetingId || current.current) return;
+  const start = useCallback(async (requestedMeetingId?: string) => {
+    const targetMeetingId = requestedMeetingId || meetingId;
+    if (!enabled || !targetMeetingId || current.current) return;
     const bridge = window.huiyinTranscription;
     if (!bridge) { showError("本地听记仅在会音桌面端可用。"); update("error"); return; }
     showError("");
     update("starting");
     const session: Session = {
-      meetingId, abort: new AbortController(), starting: Promise.resolve(false),
+      meetingId: targetMeetingId, abort: new AbortController(), starting: Promise.resolve(false),
       tail: Promise.resolve(), pending: 0, closing: false, failed: false,
     };
     current.current = session;

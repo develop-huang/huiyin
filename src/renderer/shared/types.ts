@@ -1,3 +1,4 @@
+import type { ReasoningEffort } from './reasoning';
 export type Note = { id: string; text: string; time: number };
 export type Meeting = {
   id: string;
@@ -16,8 +17,9 @@ export type Settings = {
   ttsModel: string;
   ttsPath: string;
 };
-export type Page = "home" | "history" | "meeting" | "settings";
+export type Page = "home" | "history" | "meeting" | "settings" | "mcp";
 export type ColorMode = "light" | "dark";
+export type AssistantProfile = { name: string; workingDirectory: string; avatar: string };
 export type RuntimeInfo = {
   ok: true;
   asr: {
@@ -32,6 +34,25 @@ export type ModelStatus = { ok: boolean; name?: string; ready?: boolean; cancele
 
 declare global {
   interface Window {
+    huiyinMcp?: { copy?: (text: string) => Promise<{ok:boolean}>; getConfig: () => Promise<{available: boolean; reason?: string; config?: {mcpServers: Record<string, {command: string; args: string[]; env: Record<string, string>}>}}> };
+    huiyinProfile?: {
+      read: () => Promise<{ok:boolean; data?:AssistantProfile; error?:string}>;
+      save: (input:{name:string;workingDirectory:string}) => Promise<{ok:boolean; data?:AssistantProfile; error?:string}>;
+      chooseDirectory: () => Promise<{ok:boolean;data?:{path?:string;canceled?:boolean};error?:string}>;
+      chooseAvatar: () => Promise<{ok:boolean;data?:{avatar?:string;canceled?:boolean};error?:string}>;
+    };
+    huiyinStorage?: {
+      readMeetings: () => Promise<{ok: boolean; data?: Meeting[]; error?: string}>;
+      getPreferences: () => Promise<{ok:boolean;data?:{colorMode:ColorMode};error?:string}>;
+      savePreferences: (input:{colorMode:ColorMode}) => Promise<{ok:boolean;data?:{colorMode:ColorMode};error?:string}>;
+      saveMeetings: (meetings: Meeting[]) => Promise<{ok: boolean; error?: string}>;
+      deleteMeeting: (id: string) => Promise<{ok: boolean; error?: string}>;
+      getSummary: (id:string) => Promise<{ok:boolean;data?:{content:string;createdAt:number}|null;error?:string}>;
+      saveSummary: (id:string,content:string) => Promise<{ok:boolean;data?:{content:string;createdAt:number};error?:string}>;
+      listConversations: () => Promise<{ok: boolean; data?: {id:string; title:string; messages:{id:string; role:"user" | "assistant"; text:string}[]}[]; error?: string}>;
+      createConversation: (id: string) => Promise<{ok: boolean; error?: string}>;
+      appendMessage: (message: {conversationId:string; id:string; role:"user" | "assistant"; text:string; meetingId:string | null}) => Promise<{ok: boolean; error?: string}>;
+    };
     huiyinModels?: {
       status: (kind: "asr" | "tts") => Promise<ModelStatus>;
       choose: (kind: "asr" | "tts") => Promise<ModelStatus>;
@@ -40,12 +61,14 @@ declare global {
       cancel: (kind: "asr" | "tts", id: string) => Promise<ModelStatus>;
       save: (kind: "asr" | "tts") => Promise<ModelStatus>;
     };
+    huiyinAgentSettings?: Pick<NonNullable<Window["huiyinAgent"]>, "status" | "models" | "save">;
     huiyinAgent?: {
-      status: () => Promise<{ ok: boolean; model?: string; url?: string; origin?: string; hasKey?: boolean }>;
+      status: () => Promise<{ ok: boolean; model?: string; url?: string; origin?: string; hasKey?: boolean; reasoningEfforts?: ReasoningEffort[]; reasoningByModel?: Record<string,ReasoningEffort[]> }>;
       models: (input: { url: string; key: string; allowInsecure: boolean }) => Promise<{ ok: boolean; models?: string[]; error?: string }>;
-      save: (input: { url: string; key: string; model: string }) => Promise<{ ok: boolean; error?: string }>;
-      ask: (input: { question: string; context: string; allowInsecure: boolean }) => Promise<{ ok: boolean; text?: string; error?: string }>;
+      save: (input: { url: string; key: string; model: string; reasoningEfforts: ReasoningEffort[] }) => Promise<{ ok: boolean; error?: string }>;
+      ask: (input: { question: string; context: string; conversationId: string; contextId: string | null; requestId: string; effort: ReasoningEffort; allowInsecure: boolean }) => Promise<{ ok: boolean; text?: string; error?: string }>;
       cancel: () => Promise<{ ok: boolean }>;
+      onProgress: (listener: (data: {requestId:string; text:string}) => void) => () => void;
     };
     huiyinSpeech?: {
       status: () => Promise<{ ok: boolean; voice?: string; error?: string }>;

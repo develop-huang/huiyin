@@ -72,3 +72,14 @@ test('overload stops capture and refuses further unprocessed audio', async () =>
   assert.equal(state.state, 'error');
   assert.match(state.error, /识别速度跟不上/);
 });
+
+test('keeps recording the active meeting while other pages are viewed', async () => {
+  const f=fixture();
+  await f.render(null).start('meeting-a');
+  f.render('meeting-a');
+  f.emit([1,0]);await tick();
+  assert.equal(f.stops(),0);
+  const stopped=f.render('meeting-a').stop();
+  f.unblock();await stopped;
+  assert.ok(f.delivered.every(result=>result.meeting==='meeting-a'));
+});

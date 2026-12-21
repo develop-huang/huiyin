@@ -62,3 +62,24 @@
 :root[data-color-mode="light"] .sidebar-agent-copy strong { color: #494151; }
 :root[data-color-mode="light"] .sidebar-agent-copy small { color: #99919f; }
 @media (max-width: 650px) { .sidebar-agent-entry { justify-content: center; } .sidebar-agent-copy { display: none; } }
+.assistant-avatar-image { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.assistant-profile-avatar { display: flex; align-items: center; gap: 12px; margin: 18px 0; }
+.assistant-profile-avatar > img { width: 52px; height: 52px; border-radius: 14px; object-fit: cover; }
+.assistant-directory { display: flex; gap: 8px; }
+.assistant-directory input { flex: 1; min-width: 0; }
+.assistant-directory button { flex: none; display: inline-flex; align-items: center; gap: 5px; }
+.agent-chat-bottom > .agent-chat-select { display: block; margin-bottom: 8px; }
+.agent-chat-options { display:flex; align-items:center; gap:8px; margin-top:8px; min-width:0; }
+.agent-option { display:inline-flex; align-items:center; gap:4px; min-width:0; color:#88818e; font-size:11px; }
+.agent-option .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+.agent-context-option { flex:1; }
+.agent-option select { max-width:100%; min-width:0; height:27px; padding:0 5px; border:1px solid #48404f; border-radius:6px; background:#26232b; color:#c6bfcc; font-size:11px; }
+.agent-context-option select { width:auto; max-width:100%; }
+.agent-reasoning-option { flex:none; }
+:root[data-color-mode="light"] .agent-option select { background:#faf9fb; border-color:#e3dce9; color:#665d70; }
+.reasoning-settings { margin:20px 0 8px; padding:0; border:0; }
+.reasoning-settings legend { color:inherit; font-weight:600; font-size:13px; }
+.reasoning-settings p { margin:6px 0 10px; }
+.reasoning-options { display:flex; flex-wrap:wrap; gap:10px 18px; }
+.reasoning-options label { display:inline-flex; align-items:center; gap:6px; font-size:13px; }
+.reasoning-options input { accent-color:#8463c9; }
