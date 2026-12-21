@@ -72,7 +72,10 @@ function registerRemoteAgent({ ipcMain, isAuthorized, configPath, safeStorage, r
         if (c.url.startsWith('http://') && input.allowInsecure !== true) throw Error('HTTP 会明文传输密钥和数据，请先确认风险');
         try {
           const onProgress = typeof input.requestId === 'string' && input.requestId.length <= 200 ? text => {
-            if (!current.signal.aborted && event.sender && !event.sender.isDestroyed()) event.sender.send('huiyin:agent:progress', { requestId: input.requestId, text: text.slice(0,16000) });
+            if (current.signal.aborted) return;
+            const data = { requestId: input.requestId, text: text.slice(0,16000) };
+            if (typeof event.sendProgress === 'function') event.sendProgress(data);
+            else if (event.sender && !event.sender.isDestroyed()) event.sender.send('huiyin:agent:progress', data);
           } : undefined;
           const text = await runtime.ask({ config: { url: c.url, model: c.model, key }, conversationId: input.conversationId, contextId: input.contextId ?? null, question: input.question, context: input.context, effort, signal: current.signal, onProgress });
           return { ok: true, text };

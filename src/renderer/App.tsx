@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   AudioLines,
   ChevronRight,
@@ -6,34 +6,29 @@ import {
   LayoutGrid,
   Moon,
   MessageCircle,
+  Cable,
   Settings2,
   Sun,
 } from "lucide-react";
 import { HomePage } from "./features/home/HomePage";
+import { MeetingMcpPage } from "./features/mcp/MeetingMcpPage";
 import { HistoryPage } from "./features/meetings/HistoryPage";
 import { MeetingPage } from "./features/meetings/MeetingPage";
 import { AgentChat } from "./features/assistant/AgentChat";
 import { useAgentChat } from "./features/assistant/useAgentChat";
 import { useMicrophoneListening } from "./features/meetings/useMicrophoneListening";
+import { useMeetingStorage } from "./features/meetings/useMeetingStorage";
 import { SettingsPage } from "./features/settings/SettingsPage";
 import { uid } from "./shared/format";
-import { load, loadMeetings } from "./shared/storage";
 import type { AssistantProfile, Meeting, Page } from "./shared/types";
 import { DEFAULT_REASONING_EFFORTS, defaultReasoningEffort, type ReasoningEffort } from "./shared/reasoning";
 
 export default function App() {
-  const [initialMeetings] = useState(loadMeetings);
-  const [meetings, setMeetings] = useState<Meeting[]>(() =>
-    initialMeetings.ok ? initialMeetings.meetings : [],
-  );
-  const [meetingStorageError, setMeetingStorageError] = useState<
-    "invalid" | "unavailable" | null
-  >(() => (initialMeetings.ok ? null : initialMeetings.reason));
-  const [storageReady, setStorageReady] = useState(!window.huiyinStorage);
-  const storageBlocked = !!meetingStorageError || !storageReady;
-  const [mode, setMode] = useState<"light" | "dark">(() =>
-    load<string>("huiyin.colorMode", "dark") === "light" ? "light" : "dark",
-  );
+  const { meetings, setMeetings, getMeeting, meetingStorageError, storageReady, storageBlocked } = useMeetingStorage();
+  const [mode, setMode] = useState<"light" | "dark">("light");
+  const preferenceWrite = useRef(false);
+  const preferenceRevision = useRef(0);
+  const [preferenceBusy, setPreferenceBusy] = useState(false);
   const [page, setPage] = useState<Page>("home");
   const [selected, setSelected] = useState("");
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -46,8 +41,27 @@ export default function App() {
   const [note, setNote] = useState("");
   const [notice, setNotice] = useState("");
   const [profile, setProfile] = useState<AssistantProfile>({name:"会音助手",workingDirectory:"",avatar:""});
-  useEffect(() => { void window.huiyinProfile?.read().then(result => { if (result.ok && result.data) setProfile(result.data); }); }, []);
-  useEffect(() => { void (window.huiyinAgent ?? window.huiyinAgentSettings)?.status().then(result => { if (result.ok && result.reasoningEfforts?.length) { setReasoningEfforts(result.reasoningEfforts); setReasoningEffort(defaultReasoningEffort(result.reasoningEfforts)); } }); }, []);
+  useEffect(() => {
+    let active = true, reading = false;
+    const refresh = async () => {
+      if (reading) return;
+      reading = true;
+      try {
+        const writingPreference = preferenceWrite.current, revision = preferenceRevision.current;
+        const [profileResult, agentResult, preferences] = await Promise.all([window.huiyinProfile?.read(), (window.huiyinAgent ?? window.huiyinAgentSettings)?.status(), window.huiyinStorage?.getPreferences()]);
+        if (!active) return;
+        if (!writingPreference && !preferenceWrite.current && revision === preferenceRevision.current && preferences?.ok && preferences.data) setMode(preferences.data.colorMode);
+        if (profileResult?.ok && profileResult.data) setProfile(previous => JSON.stringify(previous) === JSON.stringify(profileResult.data) ? previous : profileResult.data!);
+        if (agentResult?.ok && agentResult.reasoningEfforts?.length) {
+          const efforts = agentResult.reasoningEfforts;
+          setReasoningEfforts(previous => JSON.stringify(previous) === JSON.stringify(efforts) ? previous : efforts);
+          setReasoningEffort(previous => efforts.includes(previous) ? previous : defaultReasoningEffort(efforts));
+        }
+      } finally { reading = false; }
+    };
+    void refresh().catch(() => {}); const timer = setInterval(() => void refresh().catch(() => {}), 2000);
+    return () => { active = false; clearInterval(timer); };
+  }, []);
   const current = meetings.find((m) => m.id === selected);
   const activeMeeting = meetings.find((m) => m.id === activeMeetingId);
   const openedMeeting = page === "meeting" ? current : undefined;
@@ -75,35 +89,19 @@ export default function App() {
   }, [activeMeetingId, listening.state]);
   useEffect(() => {
     document.documentElement.dataset.colorMode = mode;
-    try {
-      localStorage.setItem("huiyin.colorMode", JSON.stringify(mode));
-    } catch {
-      // Theme remains usable even if browser storage is unavailable.
-    }
     window.huiyinWindow?.setColorMode(mode);
   }, [mode]);
-  useEffect(() => {
-    if (!window.huiyinStorage || !initialMeetings.ok) return;
-    let active = true;
-    void window.huiyinStorage.initialize(initialMeetings.meetings).then(result => {
-      if (!active) return;
-      if (!result.ok || !result.data) { setMeetingStorageError("unavailable"); return; }
-      setMeetings(result.data);
-      setStorageReady(true);
-    }).catch(() => { if (active) setMeetingStorageError("unavailable"); });
-    return () => { active = false; };
-  }, [initialMeetings]);
-  useEffect(() => {
-    if (storageBlocked) return;
-    if (window.huiyinStorage) {
-      void window.huiyinStorage.saveMeetings(meetings).then(result => {
-        if (!result.ok) setMeetingStorageError("unavailable");
-      }).catch(() => setMeetingStorageError("unavailable"));
-      return;
-    }
-    try { localStorage.setItem("huiyin.meetings", JSON.stringify(meetings)); }
-    catch { setMeetingStorageError("unavailable"); }
-  }, [meetings, storageBlocked]);
+  async function toggleColorMode() {
+    if (preferenceWrite.current || !window.huiyinStorage) return;
+    preferenceWrite.current = true; setPreferenceBusy(true);
+    preferenceRevision.current++;
+    try {
+      const result = await window.huiyinStorage.savePreferences({colorMode:mode === "dark" ? "light" : "dark"});
+      if (!result.ok || !result.data) throw new Error("save");
+      setMode(result.data.colorMode);
+    } catch { setNotice("外观设置保存失败，请检查后端连接。"); }
+    finally { preferenceWrite.current = false; setPreferenceBusy(false); }
+  }
   useEffect(() => {
     if (!notice) return;
     const t = setTimeout(() => setNotice(""), 3000);
@@ -130,9 +128,7 @@ export default function App() {
       if (window.huiyinStorage) {
         const result = await window.huiyinStorage.deleteMeeting(m.id);
         if (!result.ok) throw new Error('delete');
-      } else {
-        localStorage.setItem("huiyin.meetings", JSON.stringify(meetings.filter(item => item.id !== m.id)));
-      }
+      } else { throw new Error('storage'); }
       setMeetings(old => old.filter(item => item.id !== m.id));
       if (selected === m.id) setSelected("");
       setNotice("会议已删除。");
@@ -191,6 +187,9 @@ export default function App() {
               <span>会议记录</span>
               <span className="nav-count">{meetings.length || ""}</span>
             </button>
+            <button className={page === "mcp" ? "active" : ""} onClick={() => setPage("mcp")}>
+              <Cable size={18} /><span>会议 MCP</span>
+            </button>
             <button
               className={page === "settings" ? "active" : ""}
               onClick={() => setPage("settings")}
@@ -209,7 +208,8 @@ export default function App() {
               type="button"
               title={mode === "dark" ? "亮色模式" : "暗色模式"}
               aria-label={mode === "dark" ? "亮色模式" : "暗色模式"}
-              onClick={() => setMode(mode === "dark" ? "light" : "dark")}
+              disabled={preferenceBusy || storageBlocked}
+              onClick={() => void toggleColorMode()}
             >
               {mode === "dark" ? <Sun size={16} /> : <Moon size={16} />}
             </button>
@@ -223,6 +223,8 @@ export default function App() {
               <span className="bar-current">
                 {page === "history"
                   ? "会议记录"
+                  : page === "mcp"
+                    ? "会议 MCP"
                   : page === "settings"
                     ? "设置"
                     : page === "meeting"
@@ -246,9 +248,7 @@ export default function App() {
                   color: "#7c2d12",
                 }}
               >
-                {meetingStorageError === "invalid"
-                  ? "现有会议数据损坏或格式不正确，已暂停新建和修改，原数据会保留。请先备份并恢复数据。"
-                  : "会议数据无法读取或保存，本次更改可能未保存。已暂停新建和修改，请检查本地存储状态并保留现有数据。"}
+                会议数据无法读取或保存，本次更改可能未保存。已暂停新建和修改，请确认会音桌面端正在运行，并检查本地数据目录。
               </div>
             )}
             {page === "home" && (
@@ -271,6 +271,7 @@ export default function App() {
             {page === "meeting" && current && (
               <MeetingPage
                 current={current}
+                getMeeting={getMeeting}
                 setPage={setPage}
                 updateMeeting={updateMeeting}
                 summary={summary}
@@ -286,6 +287,7 @@ export default function App() {
                 storageBlocked={storageBlocked}
               />
             )}
+            {page === "mcp" && <MeetingMcpPage />}
             {page === "settings" && (
               <SettingsPage profile={profile} onProfileChange={setProfile} onReasoningChange={efforts => { setReasoningEfforts(efforts); setReasoningEffort(defaultReasoningEffort(efforts)); }} />
             )}

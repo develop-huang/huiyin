@@ -34,7 +34,7 @@ export type ModelStatus = { ok: boolean; name?: string; ready?: boolean; cancele
 
 declare global {
   interface Window {
-    huiyinMcp?: { getConfig: () => Promise<{available: boolean; reason?: string; config?: {mcpServers: Record<string, {command: string; args: string[]; env: Record<string, string>}>}}> };
+    huiyinMcp?: { copy?: (text: string) => Promise<{ok:boolean}>; getConfig: () => Promise<{available: boolean; reason?: string; config?: {mcpServers: Record<string, {command: string; args: string[]; env: Record<string, string>}>}}> };
     huiyinProfile?: {
       read: () => Promise<{ok:boolean; data?:AssistantProfile; error?:string}>;
       save: (input:{name:string;workingDirectory:string}) => Promise<{ok:boolean; data?:AssistantProfile; error?:string}>;
@@ -42,9 +42,13 @@ declare global {
       chooseAvatar: () => Promise<{ok:boolean;data?:{avatar?:string;canceled?:boolean};error?:string}>;
     };
     huiyinStorage?: {
-      initialize: (legacy: Meeting[]) => Promise<{ok: boolean; data?: Meeting[]; error?: string}>;
+      readMeetings: () => Promise<{ok: boolean; data?: Meeting[]; error?: string}>;
+      getPreferences: () => Promise<{ok:boolean;data?:{colorMode:ColorMode};error?:string}>;
+      savePreferences: (input:{colorMode:ColorMode}) => Promise<{ok:boolean;data?:{colorMode:ColorMode};error?:string}>;
       saveMeetings: (meetings: Meeting[]) => Promise<{ok: boolean; error?: string}>;
       deleteMeeting: (id: string) => Promise<{ok: boolean; error?: string}>;
+      getSummary: (id:string) => Promise<{ok:boolean;data?:{content:string;createdAt:number}|null;error?:string}>;
+      saveSummary: (id:string,content:string) => Promise<{ok:boolean;data?:{content:string;createdAt:number};error?:string}>;
       listConversations: () => Promise<{ok: boolean; data?: {id:string; title:string; messages:{id:string; role:"user" | "assistant"; text:string}[]}[]; error?: string}>;
       createConversation: (id: string) => Promise<{ok: boolean; error?: string}>;
       appendMessage: (message: {conversationId:string; id:string; role:"user" | "assistant"; text:string; meetingId:string | null}) => Promise<{ok: boolean; error?: string}>;

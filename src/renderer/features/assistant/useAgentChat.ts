@@ -22,6 +22,7 @@ export function useAgentChat({ meeting, setNotice, storageReady, effort = 'mediu
   const activeRequest = useRef<{requestId:string; chatId:string} | null>(null);
   const sequence = useRef(0);
   const pending = useRef(false);
+  const loaded = useRef(false);
   const questionRef = useRef<HTMLInputElement>(null);
   const question = drafts[conversationId] || "";
   const setQuestion = (value: string) => setDrafts(old => ({ ...old, [conversationId]: value }));
@@ -31,21 +32,29 @@ export function useAgentChat({ meeting, setNotice, storageReady, effort = 'mediu
   useEffect(() => {
     if (!window.huiyinStorage || !storageReady) return;
     let active = true;
-    void window.huiyinStorage.listConversations().then(result => {
-      if (!active) return;
+    const refresh = async () => {
+      if (pending.current) return;
+      const revision = sequence.current, wasLoaded = loaded.current;
+      try {
+      const result = await window.huiyinStorage!.listConversations();
+      if (!active || pending.current || sequence.current !== revision) return;
       if (!result.ok || !result.data) { setNotice("助手对话读取失败，请检查本地数据。"); return; }
       const stored = result.data;
       if (stored.length) {
         setChatIds(stored.map(chat => chat.id));
-        setConversationId(stored[stored.length - 1].id);
+        setConversationId(previous => wasLoaded && stored.some(chat => chat.id === previous) ? previous : stored[stored.length - 1].id);
         setAllMessages(Object.fromEntries(stored.map(chat => [chat.id, chat.messages])));
       }
       setChatReady(true);
-    }).catch(() => { if (active) setNotice("助手对话读取失败，请检查本地数据。"); });
-    return () => { active = false; };
+      loaded.current = true;
+      } catch { if (active) setNotice("助手对话读取失败，请检查本地数据。"); }
+    };
+    void refresh(); const timer = setInterval(() => void refresh(), 2000);
+    return () => { active = false; clearInterval(timer); };
   }, [storageReady, setNotice]);
   async function newConversation() {
     if (pending.current || !chatReady || !storageReady) return;
+    sequence.current++;
     pending.current = true;
     setBusy(true);
     const id = uid();

@@ -5,7 +5,7 @@ const vm=require('node:vm');
 const ts=require('typescript');
 const {setImmediate:tick}=require('node:timers/promises');
 function fixture({failWrite=false}={}) {
- const slots=[]; let cursor=0,effects=[], counter=0, asks=0; const conversations=new Map(),notices=[],requests=[];
+ const slots=[],timers=[]; let cursor=0,effects=[], counter=0, asks=0; const conversations=new Map(),notices=[],requests=[];
  const react={
   useRef(v){const i=cursor++;return slots[i]??={current:v};},
   useState(v){const i=cursor++;if(!(i in slots))slots[i]=v;return [slots[i],next=>{slots[i]=typeof next==='function'?next(slots[i]):next;}];},
@@ -19,10 +19,10 @@ function fixture({failWrite=false}={}) {
  const win={huiyinStorage:bridge,huiyinAgent:{ask:async input=>{asks++;requests.push(input);return {ok:true,text:'测试回答'};},cancel:async()=>({ok:true})},addEventListener(){},removeEventListener(){}};
  const source=fs.readFileSync('src/renderer/features/assistant/useAgentChat.ts','utf8');
  const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
- const exports={};vm.runInNewContext(js,{exports,require:name=>name==='react'?react:{uid:()=>`id-${++counter}`},window:win,requestAnimationFrame:()=>{},Promise,Object});
+ const exports={};vm.runInNewContext(js,{exports,require:name=>name==='react'?react:{uid:()=>`id-${++counter}`},window:win,requestAnimationFrame:()=>{},Promise,Object,setInterval:fn=>(timers.push(fn),timers.length),clearInterval(){}});
  const setNotice=value=>notices.push(value);
  const render=(effort)=>{cursor=0;effects=[];const out=exports.useAgentChat({meeting:undefined,setNotice,storageReady:true,effort});effects.forEach(fn=>fn());return out;};
- return {render,bridge,conversations,notices,requests,asks:()=>asks};
+ return {render,bridge,conversations,notices,requests,asks:()=>asks,poll:()=>timers.forEach(fn=>fn())};
 }
 test('stores each question and response and restores conversations after loading',async()=>{
  const f=fixture();f.render();await tick();let hook=f.render();assert.equal(hook.ready,true);
@@ -39,4 +39,14 @@ test('sends the selected reasoning effort with the question',async()=>{
 test('does not call the model or discard the draft if persisting the question fails',async()=>{
  const f=fixture({failWrite:true});f.render();await tick();let hook=f.render();hook.setQuestion('保留草稿');hook=f.render();await hook.ask({preventDefault(){}});hook=f.render();
  assert.equal(f.asks(),0);assert.equal(hook.question,'保留草稿');assert.ok(f.notices.some(text=>text.includes('保存失败')));
+});
+
+test('remote chat history refreshes without discarding the selected conversation or unsent draft',async()=>{
+ const f=fixture();f.conversations.set('one',[{id:'a',role:'user',text:'已有问题'}]);f.render();await tick();let hook=f.render();
+ hook.setQuestion('未发送的草稿');hook=f.render();
+ f.conversations.set('two',[{id:'b',role:'user',text:'另一端的新对话'}]);
+ f.conversations.get('one').push({id:'c',role:'assistant',text:'另一端的新回答'});
+ f.poll();await tick();hook=f.render();
+ assert.equal(hook.conversations.length,2);assert.equal(hook.conversationId,'one');
+ assert.equal(hook.question,'未发送的草稿');assert.equal(hook.messages.at(-1).text,'另一端的新回答');
 });

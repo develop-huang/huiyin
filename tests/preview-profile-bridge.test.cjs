@@ -24,3 +24,45 @@ test('exposes cloud model configuration without exposing stored credentials',asy
  assert.deepEqual(await call({action:'agentModels'}),{ok:true,models:['demo']});
  assert.equal((await call({action:'agentSave',input:{model:'demo'}})).ok,true);
 });
+
+test('local preview can retrieve only the supplied MCP configuration', async t => {
+ const service={read:()=>({})},config={available:true,config:{mcpServers:{meeting:{command:'/example',args:['/mcp'],env:{}}}}};
+ const server=createPreviewProfileBridge({service,origin:'http://127.0.0.1:4178',mcpConfig:()=>config});
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const call=async origin=>fetch(`http://127.0.0.1:${server.address().port}/profile`,{method:'POST',headers:{origin,'content-type':'application/json','x-huiyin-preview':'1'},body:JSON.stringify({action:'mcpConfig'})});
+ assert.equal((await call('https://example.com')).status,403);
+ assert.deepEqual(await (await call('http://127.0.0.1:4178')).json(),config);
+});
+
+test('preview reads and writes meetings through the supplied desktop storage service', async t => {
+ let meetings=[{id:'desktop-meeting',title:'桌面会议',time:1,notes:[]}];
+ const storage={
+  readMeetings:()=>meetings,
+  saveMeetings:items=>{ meetings=items; return meetings; },
+  getSummary:()=>({content:'数据库摘要',createdAt:2}),
+ };
+ const server=createPreviewProfileBridge({service:{read:()=>({})},storage,origin:'http://127.0.0.1:4178'});
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const call=body=>fetch(`http://127.0.0.1:${server.address().port}/profile`,{method:'POST',headers:{origin:'http://127.0.0.1:4178','content-type':'application/json','x-huiyin-preview':'1'},body:JSON.stringify(body)});
+ const read=await call({action:'storageReadMeetings'});
+ assert.equal(read.status,200);
+ assert.equal((await read.json()).data[0].id,'desktop-meeting');
+ const updated=[{...meetings[0],title:'网页修改',notes:[{id:'n',text:'完整记录'.repeat(6000),time:3}]}];
+ assert.equal((await (await call({action:'storageSaveMeetings',args:[updated]})).json()).ok,true);
+ assert.equal(meetings[0].title,'网页修改');
+ assert.equal((await (await call({action:'storageGetSummary',args:['desktop-meeting']})).json()).data.content,'数据库摘要');
+ assert.equal((await call({action:'storageInitialize',args:[[{id:'browser-old'}]]})).status,400);
+ assert.equal((await call({action:'storageClose'})).status,400);
+});
+
+test('preview invokes the registered desktop backend and rejects unrelated channels',async t=>{
+ const selected={ok:true,localModels:[{id:'local:one',name:'我的微调模型',selected:true}],models:[]};
+ const backend={has:channel=>channel==='huiyin:models:status',invoke:async(channel,args)=>args[0]==='tts'?selected:{ok:false}};
+ const server=createPreviewProfileBridge({service:{read:()=>({})},backend,origin:'http://127.0.0.1:4178'});
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const call=body=>fetch(`http://127.0.0.1:${server.address().port}/profile`,{method:'POST',headers:{origin:'http://127.0.0.1:4178','content-type':'application/json','x-huiyin-preview':'1'},body:JSON.stringify(body)});
+ const response=await call({action:'invoke',channel:'huiyin:models:status',args:['tts']});
+ assert.equal(response.status,200);
+ assert.deepEqual(await response.json(),selected);
+ assert.equal((await call({action:'invoke',channel:'electron:execute',args:[]})).status,400);
+});

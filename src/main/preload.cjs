@@ -1,5 +1,5 @@
 const { contextBridge, ipcRenderer } = require("electron");
-contextBridge.exposeInMainWorld("huiyinMcp", { getConfig: () => ipcRenderer.invoke("huiyin:mcp:config") });
+contextBridge.exposeInMainWorld("huiyinMcp", { getConfig: () => ipcRenderer.invoke("huiyin:mcp:config"), copy: text => ipcRenderer.invoke("huiyin:mcp:copy", text) });
 contextBridge.exposeInMainWorld("huiyinWindow", {
   setColorMode: (mode) => ipcRenderer.send("huiyin:color-mode", mode),
 });
@@ -43,9 +43,13 @@ contextBridge.exposeInMainWorld("huiyinModels", {
 });
 
 contextBridge.exposeInMainWorld("huiyinStorage", {
-  initialize: (legacy) => ipcRenderer.invoke("huiyin:orm:initialize", legacy),
+  readMeetings: () => ipcRenderer.invoke("huiyin:orm:read-meetings"),
+  getPreferences: () => ipcRenderer.invoke("huiyin:orm:get-preferences"),
+  savePreferences: input => ipcRenderer.invoke("huiyin:orm:save-preferences", input),
   saveMeetings: (meetings) => ipcRenderer.invoke("huiyin:orm:save-meetings", meetings),
   deleteMeeting: (id) => ipcRenderer.invoke("huiyin:orm:delete-meeting", id),
+  getSummary: id => ipcRenderer.invoke("huiyin:orm:get-summary", id),
+  saveSummary: (id, content) => ipcRenderer.invoke("huiyin:orm:save-summary", id, content),
   listConversations: () => ipcRenderer.invoke("huiyin:orm:list-conversations"),
   createConversation: (id) => ipcRenderer.invoke("huiyin:orm:create-conversation", id),
   appendMessage: (message) => ipcRenderer.invoke("huiyin:orm:append-message", message),

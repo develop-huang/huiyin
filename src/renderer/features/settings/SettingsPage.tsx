@@ -33,6 +33,10 @@ export function SettingsPage({ profile, onProfileChange, onReasoningChange }: { 
   const [agentBusy, setAgentBusy] = useState(false);
   const speechContext = useRef<AudioContext | null>(null);
   const mounted = useRef(false);
+  const agentDirty = useRef(false);
+  const agentRevision = useRef(0);
+  const configUrl = useRef("");
+  const markAgentDirty = () => { agentDirty.current = true; agentRevision.current++; };
   useEffect(() => {
     mounted.current = true;
     const bridge = window.huiyinSpeech;
@@ -42,15 +46,25 @@ export function SettingsPage({ profile, onProfileChange, onReasoningChange }: { 
     }).catch(() => { if (mounted.current) setSpeechStatus("本地语音服务不可用"); });
     const agent = (window.huiyinAgent ?? window.huiyinAgentSettings);
     if (!agent) setAgentStatus("请重新打开会音桌面端以配置模型。");
-    else void agent.status().then(result => {
-      if (!mounted.current) return;
+    const refreshAgent = async () => {
+      if (!agent || agentDirty.current) return;
+      const revision = agentRevision.current;
+      try {
+      const result = await agent.status();
+      if (!mounted.current || agentDirty.current || revision !== agentRevision.current) return;
+      if (!result.ok) { setAgentStatus("无法读取云端模型配置，请检查后端连接。"); return; }
       const url = result.url || "";
       setApiUrl(url); setSavedUrl(url); setHasKey(!!result.hasKey);
-      setModel(result.model || ""); setModels(result.model ? [result.model] : []);
+      const urlChanged = configUrl.current !== url; configUrl.current = url;
+      setModel(result.model || ""); setModels(previous => result.model && !urlChanged && previous.includes(result.model) ? previous : result.model ? [result.model] : []);
       setReasoningByModel(result.reasoningByModel || {});
       setAgentStatus(result.model ? "已保存云端模型配置。" : "请填写接口地址和密钥，然后拉取模型列表。");
-    }).catch(() => { if (mounted.current) setAgentStatus("无法读取模型配置。"); });
+      } catch { if (mounted.current) setAgentStatus("无法读取模型配置。"); }
+    };
+    void refreshAgent();
+    const refreshTimer = setInterval(() => void refreshAgent(), 2000);
     return () => {
+      clearInterval(refreshTimer);
       mounted.current = false;
       const context = speechContext.current;
       speechContext.current = null;
@@ -61,6 +75,7 @@ export function SettingsPage({ profile, onProfileChange, onReasoningChange }: { 
   async function fetchModels() {
     const agent = window.huiyinAgent ?? window.huiyinAgentSettings;
     if (agentBusy || !agent) return;
+    markAgentDirty();
     let allowInsecure = false;
     if (apiUrl.trim().toLowerCase().startsWith("http://")) {
       allowInsecure = window.confirm("该地址使用 HTTP，密钥会明文传输，可能被他人读取。确定继续拉取模型吗？");
@@ -82,11 +97,12 @@ export function SettingsPage({ profile, onProfileChange, onReasoningChange }: { 
     const agent = window.huiyinAgent ?? window.huiyinAgentSettings;
     if (agentBusy || !agent) return;
     if (!enabledEfforts.length) { setAgentStatus("请至少选择一种思考深度。"); return; }
+    markAgentDirty();
     setAgentBusy(true);
     try {
       const result = await agent.save({url: apiUrl, key: apiKey, model, reasoningEfforts: enabledEfforts});
       if (!mounted.current) return;
-      if (result.ok) { setSavedUrl(apiUrl.trim().replace(/\/+$/, "")); setHasKey(true); setApiKey(""); setAgentStatus("云端模型配置已保存。"); onReasoningChange(enabledEfforts); }
+      if (result.ok) { agentDirty.current = false; setSavedUrl(apiUrl.trim().replace(/\/+$/, "")); setHasKey(true); setApiKey(""); setAgentStatus("云端模型配置已保存。"); onReasoningChange(enabledEfforts); }
       else setAgentStatus(result.error || "保存失败");
     } catch { if (mounted.current) setAgentStatus("保存失败，请重试。"); }
     finally { if (mounted.current) setAgentBusy(false); }
@@ -160,10 +176,11 @@ export function SettingsPage({ profile, onProfileChange, onReasoningChange }: { 
     finally { setModelSaving(old=>({...old,[kind]:false})); }
   }
   function localSaveButton(kind: "asr" | "tts") {
-    return <button className="ui-action ui-primary section-save" type="button" disabled={!window.huiyinModels || modelSaving[kind]} onClick={()=>void saveLocalModel(kind)}>{modelSaving[kind] ? "保存中…" : "保存设置"}</button>;
+    return <button className="ui-action ui-primary section-save" type="button" disabled={!window.huiyinModels || !localModels[kind].ok || modelSaving[kind]} onClick={()=>void saveLocalModel(kind)}>{modelSaving[kind] ? "保存中…" : "保存设置"}</button>;
   }
   function modelControls(kind: "asr" | "tts") {
     const info=localModels[kind];
+    if (!info.ok) return <p role={info.error ? "alert" : "status"}>{info.error || "正在读取模型配置…"}</p>;
     const models=(info.models || []).filter(item=>modelFilter[kind] === "all" || item.installed);
     return <div className="model-browser">
       <h3 className="model-group-title">本机模型</h3>
@@ -238,11 +255,11 @@ export function SettingsPage({ profile, onProfileChange, onReasoningChange }: { 
           <div className="settings-section-header"><h2>Agent · 云端大语言模型</h2><button className="ui-action ui-primary section-save" type="button" disabled={agentBusy || !(window.huiyinAgent ?? window.huiyinAgentSettings)} onClick={() => void saveAgent()}>{agentBusy ? "处理中…" : "保存设置"}</button></div>
           <p>填写支持 Responses 接口的服务地址和密钥，从服务端拉取并选择模型。提问时所选会议文字会发送到该服务。</p>
           <div className="fields">
-            <label>API 端点<input value={apiUrl} onChange={e => { setApiUrl(e.target.value); setModels([]); setModel(""); setReasoningByModel({}); }} placeholder="https://api.example.com/v1" /></label>
-            <label>API 密钥<input type="password" autoComplete="off" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder={hasKey && apiUrl.trim().replace(/\/+$/, "") === savedUrl ? "已保存，留空使用原密钥" : "输入 API 密钥"} /></label>
-            <label>模型<select value={model} onChange={e => setModel(e.target.value)}><option value="">请先拉取模型列表</option>{models.map(item => <option key={item} value={item}>{item}</option>)}</select></label>
+            <label>API 端点<input disabled={agentBusy} value={apiUrl} onChange={e => { markAgentDirty(); setApiUrl(e.target.value); setModels([]); setModel(""); setReasoningByModel({}); }} placeholder="https://api.example.com/v1" /></label>
+            <label>API 密钥<input disabled={agentBusy} type="password" autoComplete="off" value={apiKey} onChange={e => { markAgentDirty(); setApiKey(e.target.value); }} placeholder={hasKey && apiUrl.trim().replace(/\/+$/, "") === savedUrl ? "已保存，留空使用原密钥" : "输入 API 密钥"} /></label>
+            <label>模型<select disabled={agentBusy} value={model} onChange={e => { markAgentDirty(); setModel(e.target.value); }}><option value="">请先拉取模型列表</option>{models.map(item => <option key={item} value={item}>{item}</option>)}</select></label>
           </div>
-          <fieldset className="reasoning-settings"><legend>可用的思考深度</legend><p>选择这个模型在对话中可以使用的深度。</p><div className="reasoning-options">{REASONING_OPTIONS.map(option => <label key={option.value}><input type="checkbox" checked={enabledEfforts.includes(option.value)} onChange={event => setReasoningByModel(old => ({...old,[model]:event.target.checked ? REASONING_OPTIONS.map(item=>item.value).filter(value=>value===option.value || enabledEfforts.includes(value)) : enabledEfforts.filter(value=>value!==option.value)}))} />{option.label}</label>)}</div></fieldset>
+          <fieldset className="reasoning-settings"><legend>可用的思考深度</legend><p>选择这个模型在对话中可以使用的深度。</p><div className="reasoning-options">{REASONING_OPTIONS.map(option => <label key={option.value}><input disabled={agentBusy} type="checkbox" checked={enabledEfforts.includes(option.value)} onChange={event => { markAgentDirty(); setReasoningByModel(old => ({...old,[model]:event.target.checked ? REASONING_OPTIONS.map(item=>item.value).filter(value=>value===option.value || enabledEfforts.includes(value)) : enabledEfforts.filter(value=>value!==option.value)})); }} />{option.label}</label>)}</div></fieldset>
           <p role="status">{agentStatus}</p>
           <div className="actions start">
             <button className="ui-action" type="button" disabled={agentBusy || !(window.huiyinAgent ?? window.huiyinAgentSettings)} onClick={() => void fetchModels()}>{agentBusy ? "处理中…" : "拉取模型列表"}</button>

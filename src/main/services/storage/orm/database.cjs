@@ -114,6 +114,22 @@ PRAGMA user_version=2;`);
       },
       saveMeetings(items) { validSnapshot(items); return db.transaction(()=>{importRows(items,false); return readMeetings();}); },
       readMeetings,
+      getSummary(id) {
+        if (typeof id !== 'string' || !id.trim() || id.length > 200) throw new Error('invalid meeting');
+        const meeting = getMeeting(id);
+        if (!meeting) throw new Error('meeting not found');
+        const row = db.select().from(schema.summaries).where(eq(schema.summaries.meetingId, meeting.id)).orderBy(desc(schema.summaries.id)).get();
+        return row ? {content: row.content, createdAt: row.createdAt} : null;
+      },
+      saveSummary(id, content) {
+        if (typeof id !== 'string' || !id.trim() || id.length > 200 || typeof content !== 'string' || !content.trim() || content.length > 16000) throw new Error('invalid summary');
+        return db.transaction(() => {
+          const meeting = getMeeting(id);
+          if (!meeting) throw new Error('meeting not found');
+          const row = db.insert(schema.summaries).values({meetingId:meeting.id,content:content.trim(),createdAt:Date.now()}).returning().get();
+          return {content:row.content, createdAt:row.createdAt};
+        });
+      },
       deleteMeeting(id) {
         if (typeof id !== 'string' || !id.trim() || id.length > 200) throw new Error('invalid meeting');
         return db.transaction(() => {

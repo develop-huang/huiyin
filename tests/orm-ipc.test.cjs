@@ -28,3 +28,14 @@ test('deletion cannot be undone by a stale queued snapshot',async t=>{
  await call(CHANNELS.saveMeetings,[item]);assert.equal((await call(CHANNELS.deleteMeeting,'one')).ok,true);
  await call(CHANNELS.saveMeetings,[item]);assert.deepEqual(saved,[]);
 });
+test('summary operations require authorization and initialized storage',async t=>{
+ const handlers=new Map(),ipcMain={handle:(k,f)=>handlers.set(k,f),removeHandler:k=>handlers.delete(k)};
+ const db={initialize:()=>[],getSummary:id=>id==='one'?{content:'旧摘要',createdAt:1}:null,saveSummary:(id,content)=>({content,createdAt:2})};
+ const dispose=registerOrmIpc({ipcMain,isAuthorized:e=>e.trusted,database:db,source:'test'});t.after(dispose);
+ const call=(channel,event,...args)=>handlers.get(channel)(event,...args);
+ assert.equal((await call(CHANNELS.getSummary,{trusted:true},'one')).ok,false);
+ await call(CHANNELS.initialize,{trusted:true},[]);
+ assert.equal((await call(CHANNELS.saveSummary,{trusted:false},'one','内容')).ok,false);
+ assert.equal((await call(CHANNELS.getSummary,{trusted:true},'one')).data.content,'旧摘要');
+ assert.equal((await call(CHANNELS.saveSummary,{trusted:true},'one','新摘要')).data.content,'新摘要');
+});

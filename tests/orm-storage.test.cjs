@@ -85,3 +85,50 @@ test('deletes one meeting and its records while preserving linked chat', t => {
  assert.equal(raw.prepare('select count(*) n from meeting_action_items').get().n,0);
  db.close();const reopened=openOrmDatabase(file);try{assert.deepEqual(reopened.initialize([...sample,other],'dev'),[other]);}finally{reopened.close()}
 });
+
+test('saves and restores the latest summary per meeting without losing previous results on failure', t => {
+ const file=fixture(t);let db=openOrmDatabase(file);
+ db.initialize([...sample,{id:'other',title:'其他',time:200,notes:[]}],'dev');
+ assert.equal(db.getSummary('old-meeting'),null);
+ db.saveSummary('old-meeting','第一次摘要');
+ db.saveSummary('other','另一场的摘要');
+ assert.throws(()=>db.saveSummary('old-meeting',''));
+ assert.throws(()=>db.saveSummary('missing','内容'));
+ assert.equal(db.getSummary('old-meeting').content,'第一次摘要');
+ db.saveSummary('old-meeting','更新后的摘要'); db.close();
+ db=openOrmDatabase(file);t.after(()=>db.close());
+ assert.equal(db.getSummary('old-meeting').content,'更新后的摘要');
+ assert.equal(db.getSummary('other').content,'另一场的摘要');
+});
+
+test('desktop IPC and preview HTTP share the same SQLite service and deletion guard', async t => {
+ const {createOrmStorage}=require('../src/main/services/storage/orm/service.cjs');
+ const {registerOrmIpc,CHANNELS}=require('../src/main/services/storage/orm/ipc.cjs');
+ const {createPreviewProfileBridge}=require('../src/main/services/agent/preview-profile-bridge.cjs');
+ const db=openOrmDatabase(fixture(t));t.after(()=>db.close());
+ const storage=createOrmStorage({database:db,source:'shared-test'});
+ const handlers=new Map();const dispose=registerOrmIpc({ipcMain:{handle:(k,f)=>handlers.set(k,f),removeHandler:k=>handlers.delete(k)},storage,isAuthorized:()=>true});t.after(dispose);
+ const desktop=(name,...args)=>handlers.get(CHANNELS[name])({},...args);
+ const server=createPreviewProfileBridge({service:{read:()=>({})},storage,origin:'http://127.0.0.1:4178'});
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const preview=async(action,...args)=>(await fetch(`http://127.0.0.1:${server.address().port}/profile`,{method:'POST',headers:{origin:'http://127.0.0.1:4178','content-type':'application/json','x-huiyin-preview':'1'},body:JSON.stringify({action,args})})).json();
+ assert.deepEqual((await desktop('readMeetings')).data,[]);
+ await desktop('saveMeetings',sample);
+ assert.deepEqual((await preview('storageReadMeetings')).data,sample);
+ await preview('storageSaveMeetings',[{...sample[0],title:'从网页修改'}]);
+ assert.equal((await desktop('readMeetings')).data[0].title,'从网页修改');
+ await preview('storageDeleteMeeting',sample[0].id);
+ await desktop('saveMeetings',sample);
+ assert.deepEqual((await desktop('readMeetings')).data,[]);
+});
+
+test('UI preferences persist in SQLite and accept only the supported fields',async t=>{
+ const {createOrmStorage}=require('../src/main/services/storage/orm/service.cjs');
+ const file=fixture(t);let db=openOrmDatabase(file);let storage=createOrmStorage({database:db,source:'preferences'});
+ assert.equal((await storage.getPreferences()).colorMode,'light');
+ await storage.savePreferences({colorMode:'dark'});
+ assert.throws(()=>storage.savePreferences({colorMode:'dark',encryptedKey:'unexpected'}));
+ assert.throws(()=>storage.savePreferences({colorMode:'invalid'}));
+ db.close();db=openOrmDatabase(file);t.after(()=>db.close());storage=createOrmStorage({database:db,source:'preferences'});
+ assert.equal((await storage.getPreferences()).colorMode,'dark');
+});
