@@ -190,12 +190,23 @@ body {
   max-width: 800px;
   padding-top: 0;
 }
+.home-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 20px;
+}
+.home-actions .start-meeting {
+  margin-top: 0;
+  gap: 6px;
+  padding: 9px 14px;
+  border-radius: 9px;
+}
 .home-welcome {
   display: flex;
   align-items: center;
   flex-direction: column;
   text-align: center;
-  padding: 76px 0 48px;
+  padding: 22px 0 36px;
 }
 .home-mark {
   width: 102px;
@@ -717,7 +728,7 @@ body {
     padding-right: 24px;
   }
   .home-welcome {
-    padding-top: 60px;
+    padding-top: 22px;
   }
 }
 @media (max-width: 650px) {
@@ -834,3 +845,13 @@ body {
 :root[data-color-mode="light"] .settings-tab { color: #82788c; }
 :root[data-color-mode="light"] .settings-tab:hover { color: #6f50a6; }
 :root[data-color-mode="light"] .settings-tab.active { color: #7955b8; }
+
+.meeting-list-entry { display: flex; align-items: stretch; border-bottom: 1px solid #2a2a2e; }
+.meeting-list-entry:last-child { border-bottom: 0; }
+.meeting-list-entry > .row { flex: 1; min-width: 0; border-bottom: 0; }
+.meeting-list-delete { display: inline-flex; align-items: center; gap: 5px; padding: 0 18px; border: 0; background: transparent; color: #aaa3b2; cursor: pointer; }
+.meeting-list-delete:hover:not(:disabled) { color: #df6c79; background: #df6c7915; }
+.meeting-list-delete:disabled { opacity: .4; cursor: not-allowed; }
+:root[data-color-mode="light"] .meeting-list-entry { border-color: #eee8f1; }
+:root[data-color-mode="light"] .meeting-list-delete { color: #8b8092; }
+:root[data-color-mode="light"] .meeting-list-delete:hover:not(:disabled) { color: #bd3c51; }

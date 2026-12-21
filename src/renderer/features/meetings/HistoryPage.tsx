@@ -6,10 +6,14 @@ export function HistoryPage({
   meetings,
   createMeeting,
   openMeeting,
+  deleteMeeting,
+  deletionBlocked,
 }: {
   meetings: Meeting[];
   createMeeting: () => void;
   openMeeting: (meeting: Meeting) => void;
+  deleteMeeting: (meeting: Meeting) => void;
+  deletionBlocked: (meeting: Meeting) => boolean;
 }) {
   return (
     <>
@@ -21,7 +25,7 @@ export function HistoryPage({
         </div>
         <Action label="＋ 新开会议" primary run={createMeeting} />
       </div>
-      {<MeetingList items={meetings} openMeeting={openMeeting} />}
+      {<MeetingList items={meetings} openMeeting={openMeeting} deleteMeeting={deleteMeeting} deletionBlocked={deletionBlocked} />}
     </>
   );
 }

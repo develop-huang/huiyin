@@ -63,14 +63,15 @@ export function useMicrophoneListening({ meetingId, enabled, onTexts }: {
     return session.stopPromise;
   }, []);
 
-  const start = useCallback(async () => {
-    if (!enabled || !meetingId || current.current) return;
+  const start = useCallback(async (requestedMeetingId?: string) => {
+    const targetMeetingId = requestedMeetingId || meetingId;
+    if (!enabled || !targetMeetingId || current.current) return;
     const bridge = window.huiyinTranscription;
     if (!bridge) { showError("本地听记仅在会音桌面端可用。"); update("error"); return; }
     showError("");
     update("starting");
     const session: Session = {
-      meetingId, abort: new AbortController(), starting: Promise.resolve(false),
+      meetingId: targetMeetingId, abort: new AbortController(), starting: Promise.resolve(false),
       tail: Promise.resolve(), pending: 0, closing: false, failed: false,
     };
     current.current = session;

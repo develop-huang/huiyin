@@ -18,7 +18,8 @@ import { useMicrophoneListening } from "./features/meetings/useMicrophoneListeni
 import { SettingsPage } from "./features/settings/SettingsPage";
 import { uid } from "./shared/format";
 import { load, loadMeetings } from "./shared/storage";
-import type { Meeting, Page } from "./shared/types";
+import type { AssistantProfile, Meeting, Page } from "./shared/types";
+import { DEFAULT_REASONING_EFFORTS, defaultReasoningEffort, type ReasoningEffort } from "./shared/reasoning";
 
 export default function App() {
   const [initialMeetings] = useState(loadMeetings);
@@ -28,25 +29,40 @@ export default function App() {
   const [meetingStorageError, setMeetingStorageError] = useState<
     "invalid" | "unavailable" | null
   >(() => (initialMeetings.ok ? null : initialMeetings.reason));
+  const [storageReady, setStorageReady] = useState(!window.huiyinStorage);
+  const storageBlocked = !!meetingStorageError || !storageReady;
   const [mode, setMode] = useState<"light" | "dark">(() =>
     load<string>("huiyin.colorMode", "dark") === "light" ? "light" : "dark",
   );
   const [page, setPage] = useState<Page>("home");
   const [selected, setSelected] = useState("");
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [activeMeetingId, setActiveMeetingId] = useState<string | null>(null);
+  const [contextSource, setContextSource] = useState<"none" | "active" | "open">("open");
+  const [reasoningEfforts, setReasoningEfforts] = useState<ReasoningEffort[]>(DEFAULT_REASONING_EFFORTS);
+  const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>('medium');
   const [summary, setSummary] = useState(false);
   const [preview, setPreview] = useState(false);
   const [note, setNote] = useState("");
   const [notice, setNotice] = useState("");
+  const [profile, setProfile] = useState<AssistantProfile>({name:"会音助手",workingDirectory:"",avatar:""});
+  useEffect(() => { void window.huiyinProfile?.read().then(result => { if (result.ok && result.data) setProfile(result.data); }); }, []);
+  useEffect(() => { void (window.huiyinAgent ?? window.huiyinAgentSettings)?.status().then(result => { if (result.ok && result.reasoningEfforts?.length) { setReasoningEfforts(result.reasoningEfforts); setReasoningEffort(defaultReasoningEffort(result.reasoningEfforts)); } }); }, []);
   const current = meetings.find((m) => m.id === selected);
+  const activeMeeting = meetings.find((m) => m.id === activeMeetingId);
+  const openedMeeting = page === "meeting" ? current : undefined;
+  const chosenMeeting = contextSource === "active" ? activeMeeting : contextSource === "open" ? openedMeeting : undefined;
   const assistant = useAgentChat({
-    meeting: page === "meeting" ? current : undefined,
+    meeting: chosenMeeting,
+    effort: reasoningEffort,
     setNotice,
+    storageReady: !storageBlocked,
   });
   const listening = useMicrophoneListening({
-    meetingId: page === "meeting" && current ? current.id : null,
-    enabled: page === "meeting" && !!current && !meetingStorageError,
+    meetingId: activeMeetingId,
+    enabled: !storageBlocked,
     onTexts: (meetingId, texts) => {
-      if (meetingStorageError) return;
+      if (storageBlocked) return;
       const notes = texts.filter((text) => typeof text === "string" && text.trim())
         .map((text) => ({ id: uid(), text: text.trim(), time: Date.now() }));
       if (notes.length) setMeetings((old) => old.map((m) =>
@@ -54,6 +70,9 @@ export default function App() {
       ));
     },
   });
+  useEffect(() => {
+    if (activeMeetingId && (listening.state === "idle" || listening.state === "error")) setActiveMeetingId(null);
+  }, [activeMeetingId, listening.state]);
   useEffect(() => {
     document.documentElement.dataset.colorMode = mode;
     try {
@@ -64,20 +83,34 @@ export default function App() {
     window.huiyinWindow?.setColorMode(mode);
   }, [mode]);
   useEffect(() => {
-    if (meetingStorageError) return;
-    try {
-      localStorage.setItem("huiyin.meetings", JSON.stringify(meetings));
-    } catch {
-      setMeetingStorageError("unavailable");
+    if (!window.huiyinStorage || !initialMeetings.ok) return;
+    let active = true;
+    void window.huiyinStorage.initialize(initialMeetings.meetings).then(result => {
+      if (!active) return;
+      if (!result.ok || !result.data) { setMeetingStorageError("unavailable"); return; }
+      setMeetings(result.data);
+      setStorageReady(true);
+    }).catch(() => { if (active) setMeetingStorageError("unavailable"); });
+    return () => { active = false; };
+  }, [initialMeetings]);
+  useEffect(() => {
+    if (storageBlocked) return;
+    if (window.huiyinStorage) {
+      void window.huiyinStorage.saveMeetings(meetings).then(result => {
+        if (!result.ok) setMeetingStorageError("unavailable");
+      }).catch(() => setMeetingStorageError("unavailable"));
+      return;
     }
-  }, [meetings, meetingStorageError]);
+    try { localStorage.setItem("huiyin.meetings", JSON.stringify(meetings)); }
+    catch { setMeetingStorageError("unavailable"); }
+  }, [meetings, storageBlocked]);
   useEffect(() => {
     if (!notice) return;
     const t = setTimeout(() => setNotice(""), 3000);
     return () => clearTimeout(t);
   }, [notice]);
   function createMeeting() {
-    if (meetingStorageError) return;
+    if (storageBlocked) return;
     const m: Meeting = {
       id: uid(),
       title: "新会议",
@@ -89,13 +122,30 @@ export default function App() {
     setSummary(false);
     setPage("meeting");
   }
+  async function deleteMeeting(m: Meeting) {
+    if (storageBlocked || deletingId || activeMeetingId === m.id || assistant.busy) return;
+    if (!window.confirm(`确定删除会议“${m.title || "未命名会议"}”及其记录吗？此操作无法撤销。`)) return;
+    setDeletingId(m.id);
+    try {
+      if (window.huiyinStorage) {
+        const result = await window.huiyinStorage.deleteMeeting(m.id);
+        if (!result.ok) throw new Error('delete');
+      } else {
+        localStorage.setItem("huiyin.meetings", JSON.stringify(meetings.filter(item => item.id !== m.id)));
+      }
+      setMeetings(old => old.filter(item => item.id !== m.id));
+      if (selected === m.id) setSelected("");
+      setNotice("会议已删除。");
+    } catch { setNotice("删除失败，请检查本地存储后重试。"); }
+    finally { setDeletingId(null); }
+  }
   function openMeeting(m: Meeting) {
     setSelected(m.id);
     setSummary(false);
     setPage("meeting");
   }
   function updateMeeting(fn: (m: Meeting) => Meeting) {
-    if (meetingStorageError) return;
+    if (storageBlocked) return;
     setMeetings((old) => old.map((m) => (m.id === selected ? fn(m) : m)));
   }
   function addNote(e: FormEvent) {
@@ -151,8 +201,8 @@ export default function App() {
           </nav>
           <div className="sidebar-bottom">
             <button className="sidebar-agent-entry" type="button" aria-label={assistant.open ? "收起会音助手" : "打开会音助手"} aria-expanded={assistant.open} aria-controls="agent-chat-panel" onClick={assistant.toggle}>
-              <span className="profile-mark"><AudioLines size={18} /></span>
-              <span className="sidebar-agent-copy"><strong>会音助手</strong><small>让每次讨论都有回响</small></span>
+              <span className="profile-mark">{profile.avatar ? <img className="assistant-avatar-image" src={profile.avatar} alt="" /> : <AudioLines size={18} />}</span>
+              <span className="sidebar-agent-copy"><strong>{profile.name}</strong><small>让每次讨论都有回响</small></span>
             </button>
             <button
               className="mode-toggle"
@@ -183,6 +233,7 @@ export default function App() {
             <button type="button" className="agent-chat-toggle" aria-expanded={assistant.open} aria-controls="agent-chat-panel" onClick={assistant.toggle}><MessageCircle size={16} />{assistant.open ? "收起助手" : "会音助手"}</button>
           </div>
           <main className={"content page-" + page}>
+            {!storageReady && !meetingStorageError && <p role="status">正在加载本地会议数据…</p>}
             {meetingStorageError && (
               <div
                 role="alert"
@@ -213,6 +264,8 @@ export default function App() {
                 meetings={meetings}
                 createMeeting={createMeeting}
                 openMeeting={openMeeting}
+                deleteMeeting={m => void deleteMeeting(m)}
+                deletionBlocked={m => storageBlocked || !!deletingId || activeMeetingId === m.id || assistant.busy}
               />
             )}
             {page === "meeting" && current && (
@@ -228,11 +281,13 @@ export default function App() {
                 setNote={setNote}
                 addNote={addNote}
                 listening={listening}
-                storageBlocked={!!meetingStorageError}
+                activeMeetingId={activeMeetingId}
+                startListening={() => { if (!current || activeMeetingId) return; setActiveMeetingId(current.id); void listening.start(current.id); }}
+                storageBlocked={storageBlocked}
               />
             )}
             {page === "settings" && (
-              <SettingsPage />
+              <SettingsPage profile={profile} onProfileChange={setProfile} onReasoningChange={efforts => { setReasoningEfforts(efforts); setReasoningEffort(defaultReasoningEffort(efforts)); }} />
             )}
           </main>
         </div>
@@ -240,8 +295,12 @@ export default function App() {
           messages={assistant.messages} conversations={assistant.conversations}
           activeConversation={assistant.conversationId} onNewConversation={assistant.newConversation}
           onSelectConversation={assistant.setConversationId} meetingContext={assistant.hasMeetingContext}
-          busy={assistant.busy} question={assistant.question} setQuestion={assistant.setQuestion}
-          questionRef={assistant.questionRef} onSubmit={assistant.ask} onClose={assistant.close}
+          contextSource={contextSource} setContextSource={setContextSource}
+          activeMeeting={activeMeeting} openedMeeting={openedMeeting}
+          profile={profile}
+          reasoningEfforts={reasoningEfforts} reasoningEffort={reasoningEffort} setReasoningEffort={setReasoningEffort}
+          busy={assistant.busy} ready={assistant.ready} question={assistant.question} setQuestion={assistant.setQuestion}
+          questionRef={assistant.questionRef} onSubmit={assistant.ask} onClose={assistant.close} onCancel={assistant.cancel}
         />}
       </div>
       {notice && (

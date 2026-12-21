@@ -9,6 +9,8 @@ import "./styles/color-mode.css";
 import "./styles/meeting-views.css";
 import "./features/assistant/assistant.css";
 import App from "./App";
+import { installPreviewProfileBridge } from "./features/settings/preview-profile";
+installPreviewProfileBridge();
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <App />

@@ -1,5 +1,8 @@
-const { app, BrowserWindow, ipcMain, safeStorage, dialog } = require("electron");
+const { app, BrowserWindow, ipcMain, safeStorage, dialog, nativeImage } = require("electron");
 const path = require("node:path");
+const fs = require("node:fs");
+const { openOrmDatabase } = require("./services/storage/orm/database.cjs");
+const { registerOrmIpc } = require("./services/storage/orm/ipc.cjs");
 const { pathToFileURL } = require("node:url");
 const { createStorageAuthorizer } = require("./services/storage/authorize.cjs");
 const { registerLiveIpc } = require("./services/transcription/live-ipc.cjs");
@@ -8,6 +11,15 @@ const { registerModelPreview } = require("./services/speech/model-preview-ipc.cj
 const { createModelManager } = require("./services/models/manager.cjs");
 const { registerModelIpc } = require("./services/models/ipc.cjs");
 const { registerRemoteAgent } = require("./services/agent/remote-agent.cjs");
+const { createCodexRuntime } = require("./services/agent/codex-runtime.cjs");
+const { createAssistantProfile, registerAssistantProfile } = require("./services/agent/assistant-profile.cjs");
+const { createMeetingMcpConfig } = require("./services/agent/mcp-config.cjs");
+const { createPreviewProfileBridge } = require("./services/agent/preview-profile-bridge.cjs");
+// Development-only profile override permits tests without touching the real profile.
+if (!app.isPackaged && process.env.HUIYIN_USER_DATA_DIR) {
+  fs.mkdirSync(process.env.HUIYIN_USER_DATA_DIR, { recursive: true, mode: 0o700 });
+  app.setPath("userData", process.env.HUIYIN_USER_DATA_DIR);
+}
 function createWindow() {
   const window = new BrowserWindow({
     width: 1140,
@@ -15,7 +27,7 @@ function createWindow() {
     minWidth: 720,
     minHeight: 600,
     backgroundColor: "#0c0c0e",
-    title: "会音 Huiyin",
+    title: process.env.HUIYIN_USER_DATA_DIR && !app.isPackaged ? "会音 Huiyin（隔离测试）" : "会音 Huiyin",
     titleBarStyle: "hidden",
     ...(process.platform === "darwin"
       ? { trafficLightPosition: { x: 18, y: 18 } }
@@ -33,11 +45,17 @@ function createWindow() {
       sandbox: true,
     },
   });
+  if (!app.isPackaged && process.env.HUIYIN_USER_DATA_DIR) window.on('page-title-updated', event => event.preventDefault());
   const isDev = !app.isPackaged && process.argv.includes("--dev");
   const pageFile = path.join(__dirname, "../../dist/index.html");
   const isAuthorized = createStorageAuthorizer({
     window,
     ...(isDev ? { devOrigin: "http://127.0.0.1:4178" } : { fileUrl: pathToFileURL(pageFile).href }),
+  });
+  const mcpDataDir = (!app.isPackaged && process.env.HUIYIN_DATA_DIR) || path.join(app.getPath("home"), "huiyin");
+  ipcMain.handle("huiyin:mcp:config", event => {
+    if (!isAuthorized(event)) return { available: false, reason: "无权读取配置。" };
+    return createMeetingMcpConfig({ executable: process.execPath, appDir: app.getAppPath(), dataDir: mcpDataDir, isPackaged: app.isPackaged });
   });
   const localModels = path.join(app.getPath("home"), "Desktop/Qwen3-TTS");
   const config = {
@@ -48,20 +66,47 @@ function createWindow() {
   };
   const modelManager = createModelManager({ dataDir: app.getPath("userData"), pythonPath: config.pythonPath, defaults: { asr: config.modelPath, tts: path.join(localModels, "models/Qwen3-TTS-12Hz-1.7B-Base-8bit") } });
   config.getModelPath = () => modelManager.getPath("asr");
+  let ormDatabase;
+  let removeOrmIpc = () => {};
+  try {
+    const storageDir = (!app.isPackaged && process.env.HUIYIN_DATA_DIR) || path.join(app.getPath("home"), "huiyin");
+    fs.mkdirSync(storageDir, { recursive: true, mode: 0o700 });
+    ormDatabase = openOrmDatabase(path.join(storageDir, "huiyin.sqlite"));
+    removeOrmIpc = registerOrmIpc({ ipcMain, isAuthorized, database: ormDatabase, source: isDev ? "electron-dev-v1" : "electron-file-v1" });
+  } catch {
+    ormDatabase?.close();
+    ormDatabase = undefined;
+    // The renderer blocks writes when storage is unavailable.
+  }
   const removeModelIpc = registerModelIpc({ ipcMain, isAuthorized, dialog, window, manager: modelManager });
   const live = registerLiveIpc({ ipcMain, isAuthorized, config });
   const removeRuntimeInfo = registerRuntimeInfo({ ipcMain, isAuthorized, config,
     ttsCandidatePath: path.join(localModels, "models/Qwen3-TTS-12Hz-1.7B-Base-8bit"),
   });
   const removeSpeechPreview = registerModelPreview({ ipcMain, isAuthorized, manager: modelManager, pythonPath: config.pythonPath, workerPath: path.join(__dirname, "services/speech/model-preview.py"), voiceDir: path.join(localModels, "references") });
-  const removeAgentIpc = registerRemoteAgent({ ipcMain, isAuthorized, safeStorage, configPath: path.join(app.getPath("userData"), "remote-agent.json") });
+  const assistantDataDir = (!app.isPackaged && process.env.HUIYIN_DATA_DIR) || path.join(app.getPath("home"), "huiyin");
+  const assistantProfile = ormDatabase && createAssistantProfile({ database: ormDatabase, dataDir: assistantDataDir, defaultDirectory: app.getPath("home"), dialog, nativeImage, window });
+  const removeAssistantProfile = assistantProfile ? registerAssistantProfile({ ipcMain, isAuthorized, service: assistantProfile }) : () => {};
+  let previewProfileBridge;
+  let removePreviewAgent = () => {};
+  if (isDev && assistantProfile && !process.env.HUIYIN_USER_DATA_DIR && !process.env.HUIYIN_DATA_DIR) {
+    const handlers = new Map();
+    const previewIpc = { handle: (channel, fn) => handlers.set(channel, fn), removeHandler: channel => handlers.delete(channel) };
+    removePreviewAgent = registerRemoteAgent({ ipcMain: previewIpc, isAuthorized: () => true, safeStorage, configPath: path.join(app.getPath("userData"), "remote-agent.json") });
+    const agentSettings = Object.fromEntries(['status','save','models'].map(name => [name, input => handlers.get(`huiyin:agent:${name}`)({}, input)]));
+    previewProfileBridge = createPreviewProfileBridge({ service: assistantProfile, agentSettings, origin: "http://127.0.0.1:4178" });
+    previewProfileBridge.on('error', () => { console.error('无法启用本地预览配置连接'); });
+    previewProfileBridge.listen(4186, '127.0.0.1');
+  }
+  const assistantRuntime = createCodexRuntime({ home: path.join(assistantDataDir, "data", "assistant-runtime"), executable: process.execPath, database: path.join(assistantDataDir, "huiyin.sqlite"), getWorkingDirectory: () => assistantProfile?.read().workingDirectory || app.getPath("home"), getThreadId: key => ormDatabase?.getSetting(key), saveThreadId: (key, value) => ormDatabase?.setSetting(key, value) });
+  const removeAgentIpc = registerRemoteAgent({ ipcMain, isAuthorized, safeStorage, runtime: assistantRuntime, configPath: path.join(app.getPath("userData"), "remote-agent.json") });
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-navigate", (event) => event.preventDefault());
   window.webContents.on("did-start-navigation", (_event, _url, isInPlace, isMainFrame) => {
     if (isMainFrame && !isInPlace) void live.close();
   });
   window.webContents.on("render-process-gone", () => { void live.close(); });
-  window.on("closed", () => { removeRuntimeInfo(); removeSpeechPreview(); removeModelIpc(); removeAgentIpc(); void live.dispose(); });
+  window.on("closed", () => { ipcMain.removeHandler("huiyin:mcp:config"); previewProfileBridge?.close(); removePreviewAgent(); removeAssistantProfile(); removeOrmIpc(); ormDatabase?.close(); removeRuntimeInfo(); removeSpeechPreview(); removeModelIpc(); removeAgentIpc(); void live.dispose(); });
   if (isDev)
     window.loadURL("http://127.0.0.1:4178");
   else window.loadFile(pageFile);
@@ -78,6 +123,7 @@ ipcMain.on("huiyin:color-mode", (event, mode) => {
     );
 });
 app.whenReady().then(() => {
+  if (process.platform === "darwin") app.dock.setIcon(nativeImage.createFromPath(path.join(__dirname, "../../assets/huiyin-icon.png")));
   createWindow();
   app.on("activate", () => {
     if (!BrowserWindow.getAllWindows().length) createWindow();

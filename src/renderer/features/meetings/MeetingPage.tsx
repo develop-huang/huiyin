@@ -1,7 +1,8 @@
-import { useRef, type FormEvent } from "react";
-import { AudioLines, Pencil } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { AudioLines, Pencil, Sparkles } from "lucide-react";
 import { Action } from "../../components/Action";
-import { date } from "../../shared/format";
+import { date, uid } from "../../shared/format";
+import { generateMeetingTitle } from "./generateMeetingTitle";
 import type { Meeting, Page } from "../../shared/types";
 import type { useMicrophoneListening } from "./useMicrophoneListening";
 
@@ -17,6 +18,8 @@ type Props = {
   setNote: (value: string) => void;
   addNote: (event: FormEvent) => void;
   listening: ReturnType<typeof useMicrophoneListening>;
+  activeMeetingId: string | null;
+  startListening: () => void;
   storageBlocked: boolean;
 };
 export function MeetingPage({
@@ -31,12 +34,41 @@ export function MeetingPage({
   setNote,
   addNote,
   listening,
+  activeMeetingId,
+  startListening,
   storageBlocked,
 }: Props) {
   const titleRef = useRef<HTMLInputElement>(null);
+  const requestSequence = useRef(0);
+  const [naming, setNaming] = useState(false);
+  const [namingMessage, setNamingMessage] = useState("");
+  useEffect(() => {
+    setNaming(false);
+    setNamingMessage("");
+    return () => { requestSequence.current++; };
+  }, [current.id]);
+  async function autoName() {
+    if (naming || storageBlocked) return;
+    if (!window.huiyinAgent) { setNamingMessage("请在会音桌面端使用自动命名。"); return; }
+    const sequence = ++requestSequence.current;
+    const originalTitle = current.title;
+    setNaming(true);
+    setNamingMessage("正在根据会议记录生成名称…");
+    try {
+      const title = await generateMeetingTitle(window.huiyinAgent, current, uid());
+      if (requestSequence.current !== sequence) return;
+      updateMeeting(meeting => meeting.title === originalTitle ? { ...meeting, title } : meeting);
+      setNamingMessage("已生成会议名称；如已手动修改，将保留手动名称。");
+    } catch (error) {
+      if (requestSequence.current === sequence) setNamingMessage(error instanceof Error ? error.message : "自动命名失败，请重试。");
+    } finally {
+      if (requestSequence.current === sequence) setNaming(false);
+    }
+  }
+  const anotherMeetingActive = !!activeMeetingId && activeMeetingId !== current.id;
   const busy = listening.state === "starting" || listening.state === "stopping";
-  const active = listening.state === "listening";
-  const status = listening.state === "starting" ? "正在启动麦克风和本地识别"
+  const active = !anotherMeetingActive && listening.state === "listening";
+  const status = anotherMeetingActive ? "另一场会议正在听记" : listening.state === "starting" ? "正在启动麦克风和本地识别"
     : listening.state === "listening" ? "正在听记麦克风"
     : listening.state === "stopping" ? "正在停止并处理剩余音频"
     : listening.state === "error" ? "听记已停止"
@@ -63,7 +95,11 @@ export function MeetingPage({
             <button className="meeting-name-edit" type="button" disabled={storageBlocked} onClick={() => { titleRef.current?.focus(); titleRef.current?.select(); }}>
               <Pencil size={15} /> 修改名称
             </button>
+            <button className="meeting-name-edit" type="button" disabled={storageBlocked || naming} onClick={() => void autoName()}>
+              <Sparkles size={15} /> {naming ? "正在命名…" : "自动命名"}
+            </button>
           </div>
+          {namingMessage && <p className="hint" role="status">{namingMessage}</p>}
           <div className="status">
             <span className="dot" />
             {status}　·　{date(current.time)} 创建
@@ -137,7 +173,7 @@ export function MeetingPage({
               <AudioLines size={46} />
             </div>
             <h2>{active ? "正在听记麦克风" : preview ? "听记动画预览" : "准备好听记"}</h2>
-            <p>本地识别麦克风声音；暂不采集会议软件声音。离开此页面会自动停止。</p>
+            <p>本地识别麦克风声音；暂不采集会议软件声音。切换页面后听记会继续。</p>
             <div className={"wave" + (preview || active ? " live" : "")}>
               <i />
               <i />
@@ -156,11 +192,11 @@ export function MeetingPage({
       )}
       {listening.error && <p role="alert">{listening.error}</p>}
       <div className="actions">
-        <button className="ui-action ui-primary" type="button" disabled={busy || storageBlocked}
-          onClick={() => { if (active) void listening.stop(); else void listening.start(); }}>
-          {listening.state === "starting" ? "正在启动…" : listening.state === "stopping" ? "正在停止…" : active ? "暂停听记" : "● 开始麦克风听记"}
+        <button className="ui-action ui-primary" type="button" disabled={busy || storageBlocked || anotherMeetingActive}
+          onClick={() => { if (active) void listening.stop(); else startListening(); }}>
+          {anotherMeetingActive ? "另一场会议正在听记" : listening.state === "starting" ? "正在启动…" : listening.state === "stopping" ? "正在停止…" : active ? "暂停听记" : "● 开始麦克风听记"}
         </button>
-        <Action label="结束会议" run={() => { void listening.stop(); setPage("history"); }} />
+        <Action label="结束会议" run={() => { if (!anotherMeetingActive) void listening.stop(); setPage("history"); }} />
       </div>
       <p className="foot">快捷键 Ctrl / ⌘ + Shift + 空格可在窗口内聚焦提问</p>
     </div>

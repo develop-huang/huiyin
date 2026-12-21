@@ -21,6 +21,11 @@ export function HomePage({
 }) {
   return (
     <>
+      <div className="home-actions">
+        <button className="start-meeting" type="button" onClick={createMeeting}>
+          <Plus size={16} /> 新开会议
+        </button>
+      </div>
       <div className="home-welcome">
         <div className="home-mark">
           <div className="home-mark-inner">
@@ -33,15 +38,6 @@ export function HomePage({
         <div className="welcome-overline">YOUR MEETING COMPANION</div>
         <h1>每一次讨论，都值得记录</h1>
         <p>专注于当下的交流，其余交给会音。</p>
-        <button className="start-meeting" onClick={createMeeting}>
-          <span>
-            <Plus size={20} />
-          </span>{" "}
-          新开会议 <ChevronRight size={17} />
-        </button>
-        <div className="welcome-hint">
-          <span>●</span> 准备好开始你的下一场会议
-        </div>
       </div>
       <section className="home-recent">
         <div className="section-title">
