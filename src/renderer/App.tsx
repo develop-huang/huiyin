@@ -33,6 +33,9 @@ export default function App() {
   const [selected, setSelected] = useState("");
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [activeMeetingId, setActiveMeetingId] = useState<string | null>(null);
+  const activeMeetingRef = useRef<string | null>(null);
+  activeMeetingRef.current = activeMeetingId;
+  const controlBusy = useRef(false);
   const [contextSource, setContextSource] = useState<"none" | "active" | "open">("open");
   const [reasoningEfforts, setReasoningEfforts] = useState<ReasoningEffort[]>(DEFAULT_REASONING_EFFORTS);
   const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>('medium');
@@ -84,6 +87,56 @@ export default function App() {
       ));
     },
   });
+  const controlHandler = useRef<(request: { action: 'start' | 'current' | 'stop'; title?: string; limit?: number; offset?: number }) => Promise<{ok:boolean;error?:string;[key:string]:unknown}>>(async () => ({ok:false,error:'会音尚未准备好。'}));
+  controlHandler.current = async request => {
+    if (request.action === 'current') {
+      const id = activeMeetingRef.current;
+      const meeting = id && getMeeting(id);
+      if (!meeting) return {ok:false,error:'当前没有正在听记的会议。'};
+      const limit = request.limit ?? 20, offset = request.offset ?? 0;
+      if (!Number.isInteger(limit) || limit < 1 || limit > 100 || !Number.isInteger(offset) || offset < 0 || offset > 1000000) return {ok:false,error:'分页参数无效。'};
+      return {ok:true,meeting:{id:meeting.id,title:meeting.title,time:meeting.time},segments:meeting.notes.slice(offset,offset + limit),nextOffset:meeting.notes.length > offset + limit ? offset + limit : null};
+    }
+    if (controlBusy.current) return {ok:false,error:'会议操作正在进行，请稍后检查当前会议。'};
+    controlBusy.current = true;
+    try {
+      if (request.action === 'start') {
+        const title = typeof request.title === 'string' ? request.title.trim() : '';
+        if (!title || title.length > 200) return {ok:false,error:'请先提供会议主题。'};
+        if (storageBlocked || !window.huiyinStorage) return {ok:false,error:'会议存储尚未就绪。'};
+        if (activeMeetingRef.current || listening.state === 'starting' || listening.state === 'listening' || listening.state === 'stopping') return {ok:false,error:'已有会议正在听记，请先结束当前会议。'};
+        const meeting: Meeting = {id:uid(),title,time:Date.now(),notes:[]};
+        const saved = await window.huiyinStorage.saveMeetings([meeting]);
+        if (!saved.ok) return {ok:false,error:'创建会议失败，请检查本地存储。'};
+        setMeetings(old => [meeting,...old]);
+        setSelected(meeting.id); setSummary(false); setPage('meeting');
+        activeMeetingRef.current = meeting.id; setActiveMeetingId(meeting.id);
+        const started = await listening.start(meeting.id);
+        if (!started.ok) {
+          activeMeetingRef.current = null; setActiveMeetingId(null);
+          return {ok:false,error:`会议已创建，但听记未启动：${started.error || '请检查麦克风和语音环境。'}`,meeting:{id:meeting.id,title:meeting.title,time:meeting.time}};
+        }
+        return {ok:true,meeting:{id:meeting.id,title:meeting.title,time:meeting.time},message:'会议已开始，麦克风听记中。'};
+      }
+      if (request.action === 'stop') {
+        const id = activeMeetingRef.current;
+        if (!id) return {ok:false,error:'当前没有正在听记的会议。'};
+        const stopped = await listening.stop();
+        const snapshot = getMeeting(id);
+        activeMeetingRef.current = null; setActiveMeetingId(null);
+        if (!snapshot || !window.huiyinStorage) return {ok:false,error:'听记已停止，但无法保存最终会议记录。'};
+        const saved = await window.huiyinStorage.saveMeetings([snapshot]);
+        if (!saved.ok) return {ok:false,error:'听记已停止，但最终会议记录保存失败。'};
+        if (!stopped.ok) return {ok:false,error:stopped.error || '听记已停止，部分尾音可能未转写。',meeting:{id:snapshot.id,title:snapshot.title,time:snapshot.time}};
+        return {ok:true,meeting:{id:snapshot.id,title:snapshot.title,time:snapshot.time},message:'会议已结束，麦克风已停止，记录已保存。'};
+      }
+      return {ok:false,error:'未知会议操作。'};
+    } catch { return {ok:false,error:'会议操作失败，请检查会音桌面端状态。'}; }
+    finally { controlBusy.current = false; }
+  };
+  useEffect(() => window.huiyinMeetingControl?.onRequest(request => {
+    void controlHandler.current(request).then(result => window.huiyinMeetingControl?.reply(request.id,result));
+  }), []);
   useEffect(() => {
     if (activeMeetingId && (listening.state === "idle" || listening.state === "error")) setActiveMeetingId(null);
   }, [activeMeetingId, listening.state]);

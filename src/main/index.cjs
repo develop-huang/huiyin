@@ -17,6 +17,8 @@ const { createAssistantProfile, registerAssistantProfile } = require("./services
 const { createMeetingMcpConfig } = require("./services/agent/mcp-config.cjs");
 const { createPreviewProfileBridge } = require("./services/agent/preview-profile-bridge.cjs");
 const { createBackend } = require("./services/backend.cjs");
+const { createControlServer } = require("./services/agent/meeting-control-bridge.cjs");
+const { createMeetingControlIpc } = require("./services/agent/meeting-control-ipc.cjs");
 // Development-only profile override permits tests without touching the real profile.
 if (!app.isPackaged && process.env.HUIYIN_USER_DATA_DIR) {
   fs.mkdirSync(process.env.HUIYIN_USER_DATA_DIR, { recursive: true, mode: 0o700 });
@@ -57,6 +59,12 @@ function createWindow() {
   const backend = createBackend({ ipcMain, getEvent: () => ({sender:window.webContents,senderFrame:window.webContents.mainFrame}) });
   const backendIpc = backend.ipcMain;
   const mcpDataDir = (!app.isPackaged && process.env.HUIYIN_DATA_DIR) || path.join(app.getPath("home"), "huiyin");
+  const meetingControl = createMeetingControlIpc({ ipcMain, window, isAuthorized });
+  let controlServer;
+  let windowClosed = false;
+  void createControlServer({ dataDir: mcpDataDir, dispatch: meetingControl.dispatch }).then(server => {
+    if (windowClosed) void server.close(); else controlServer = server;
+  }).catch(error => console.error('会议控制服务启动失败：', error.message));
   backendIpc.handle("huiyin:mcp:config", event => {
     if (!isAuthorized(event)) return { available: false, reason: "无权读取配置。" };
     return createMeetingMcpConfig({ executable: process.execPath, appDir: app.getAppPath(), dataDir: mcpDataDir, isPackaged: app.isPackaged });
@@ -110,10 +118,10 @@ function createWindow() {
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-navigate", (event) => event.preventDefault());
   window.webContents.on("did-start-navigation", (_event, _url, isInPlace, isMainFrame) => {
-    if (isMainFrame && !isInPlace) void live.close();
+    if (isMainFrame && !isInPlace) { meetingControl.reset(); void live.close(); }
   });
-  window.webContents.on("render-process-gone", () => { void live.close(); });
-  window.on("closed", () => { backendIpc.removeHandler("huiyin:mcp:config"); backendIpc.removeHandler("huiyin:mcp:copy"); previewProfileBridge?.close(); removeAssistantProfile(); removeOrmIpc(); ormDatabase?.close(); removeRuntimeInfo(); removeSpeechPreview(); removeModelIpc(); removeAgentIpc(); void live.dispose(); });
+  window.webContents.on("render-process-gone", () => { meetingControl.reset(); void live.close(); });
+  window.on("closed", () => { windowClosed = true; meetingControl.dispose(); void controlServer?.close(); backendIpc.removeHandler("huiyin:mcp:config"); backendIpc.removeHandler("huiyin:mcp:copy"); previewProfileBridge?.close(); removeAssistantProfile(); removeOrmIpc(); ormDatabase?.close(); removeRuntimeInfo(); removeSpeechPreview(); removeModelIpc(); removeAgentIpc(); void live.dispose(); });
   if (isDev)
     window.loadURL("http://127.0.0.1:4178");
   else window.loadFile(pageFile);

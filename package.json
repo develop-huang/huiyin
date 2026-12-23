@@ -1,6 +1,6 @@
 {
   "name": "huiyin",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "会议听记与语音助手",
   "main": "src/main/index.cjs",
   "directories": {

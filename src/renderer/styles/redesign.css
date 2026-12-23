@@ -834,8 +834,8 @@ body {
 .settings-card .model-save-status { margin: 4px 0 0; font-size: 12px; color: #8bd0a8; }
 :root[data-color-mode="light"] .settings-card .model-save-status { color: #318357; }
 
-.settings-tabs { display: flex; gap: 6px; border-bottom: 1px solid #34323a; margin: 0 0 20px; }
-.settings-tab { position: relative; border: 0; background: transparent; color: #aaa5b1; padding: 11px 18px 13px; font: inherit; font-size: 13px; cursor: pointer; }
+.settings-tabs { display: flex; gap: 6px; overflow-x: auto; border-bottom: 1px solid #34323a; margin: 0 0 20px; }
+.settings-tab { position: relative; flex: none; border: 0; background: transparent; color: #aaa5b1; padding: 11px 18px 13px; font: inherit; font-size: 13px; cursor: pointer; }
 .settings-tab:hover { color: #e4d8fa; }
 .settings-tab.active { color: #cfb8ff; font-weight: 600; }
 .settings-tab.active::after { content: ""; position: absolute; bottom: -1px; left: 12px; right: 12px; height: 2px; border-radius: 2px; background: #a88aef; }
@@ -845,6 +845,16 @@ body {
 :root[data-color-mode="light"] .settings-tab { color: #82788c; }
 :root[data-color-mode="light"] .settings-tab:hover { color: #6f50a6; }
 :root[data-color-mode="light"] .settings-tab.active { color: #7955b8; }
+.about-brand { display: flex; align-items: center; gap: 16px; }
+.about-symbol { width: 52px; height: 52px; flex: none; }
+.about-brand h2 { margin: 0; }
+.settings-card .about-brand p { margin: 6px 0 0; }
+.about-version { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 26px; padding: 16px 0; border-top: 1px solid #34323a; border-bottom: 1px solid #34323a; font-size: 13px; }
+.about-version span { color: #aaa5b1; }
+.about-version strong { font-weight: 600; }
+.settings-card .about-description { margin: 18px 0 0; line-height: 1.7; }
+:root[data-color-mode="light"] .about-version { border-color: #e8e2ee; }
+:root[data-color-mode="light"] .about-version span { color: #82788c; }
 
 .meeting-list-entry { display: flex; align-items: stretch; border-bottom: 1px solid #2a2a2e; }
 .meeting-list-entry:last-child { border-bottom: 0; }

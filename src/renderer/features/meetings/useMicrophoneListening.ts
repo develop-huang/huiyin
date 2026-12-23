@@ -69,9 +69,9 @@ export function useMicrophoneListening({ meetingId, enabled, onTexts }: {
 
   const start = useCallback(async (requestedMeetingId?: string) => {
     const targetMeetingId = requestedMeetingId || meetingId;
-    if (!enabled || !targetMeetingId || current.current) return;
+    if (!enabled || !targetMeetingId || current.current) return { ok: false, error: '已有会议正在听记或存储不可用。' };
     const bridge = window.huiyinTranscription;
-    if (!bridge) { showError("本地听记仅在会音桌面端可用。"); update("error"); return; }
+    if (!bridge) { showError("本地听记仅在会音桌面端可用。"); update("error"); return { ok: false, error: '本地听记仅在会音桌面端可用。' }; }
     showError("");
     update("starting");
     const session: Session = {
@@ -88,7 +88,7 @@ export function useMicrophoneListening({ meetingId, enabled, onTexts }: {
     try {
       await session.starting;
       backendStarted = true;
-      if (session.closing) return;
+      if (session.closing) return { ok: false, error: '听记启动已取消。' };
       const capture = await startMicrophoneCapture({
         signal: session.abort.signal,
         chunkDurationMs: 2000,
@@ -114,16 +114,18 @@ export function useMicrophoneListening({ meetingId, enabled, onTexts }: {
         },
       });
       session.capture = capture;
-      if (session.closing) { await capture.stop(); return; }
+      if (session.closing) { await capture.stop(); return { ok: false, error: '听记启动已取消。' }; }
       update("listening");
+      return { ok: true };
     } catch (cause) {
-      if (session.closing) return;
+      if (session.closing) return { ok: false, error: '听记启动已取消。' };
       const message = !backendStarted && cause instanceof Error && cause.message.length <= 120
         ? cause.message
         : cause instanceof DOMException && cause.name === "NotAllowedError"
         ? "麦克风权限未获允许，请在系统设置中允许后重试。"
         : "无法启动本地听记，请检查麦克风和本地识别环境。";
-      void stop(message);
+      await stop(message);
+      return { ok: false, error: message };
     }
   }, [enabled, meetingId, stop]);
 

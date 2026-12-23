@@ -1,5 +1,14 @@
 const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("huiyinMcp", { getConfig: () => ipcRenderer.invoke("huiyin:mcp:config"), copy: text => ipcRenderer.invoke("huiyin:mcp:copy", text) });
+contextBridge.exposeInMainWorld("huiyinMeetingControl", {
+  onRequest: listener => {
+    const handler = (_event, request) => listener(request);
+    ipcRenderer.on('huiyin:meeting-control:request', handler);
+    ipcRenderer.send('huiyin:meeting-control:ready', true);
+    return () => { ipcRenderer.send('huiyin:meeting-control:ready', false); ipcRenderer.removeListener('huiyin:meeting-control:request', handler); };
+  },
+  reply: (id, result) => ipcRenderer.send('huiyin:meeting-control:reply', id, result),
+});
 contextBridge.exposeInMainWorld("huiyinWindow", {
   setColorMode: (mode) => ipcRenderer.send("huiyin:color-mode", mode),
 });

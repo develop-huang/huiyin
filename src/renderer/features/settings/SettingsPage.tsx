@@ -3,12 +3,14 @@ import { AudioLines, Check, Download, FolderOpen, HardDrive, Mic2 } from "lucide
 import type { AssistantProfile, ModelStatus } from "../../shared/types";
 import { AssistantSettings } from "./AssistantSettings";
 import { DEFAULT_REASONING_EFFORTS, REASONING_OPTIONS, type ReasoningEffort } from "../../shared/reasoning";
+import { version } from "../../../../package.json";
 
 const settingTabs = [
   { id: "agent", label: "云端模型" },
   { id: "asr", label: "会议听记" },
   { id: "tts", label: "文本转语音" },
   { id: "assistant", label: "会音助手" },
+  { id: "about", label: "关于会音" },
 ] as const;
 type SettingTab = (typeof settingTabs)[number]["id"];
 
@@ -280,6 +282,14 @@ export function SettingsPage({ profile, onProfileChange, onReasoningChange }: { 
         </section>
         <section className="settings-card" role="tabpanel" id="settings-panel-assistant" aria-labelledby="settings-tab-assistant" hidden={activeTab !== "assistant"}>
           <AssistantSettings profile={profile} onChange={onProfileChange} />
+        </section>
+        <section className="settings-card about-card" role="tabpanel" id="settings-panel-about" aria-labelledby="settings-tab-about" hidden={activeTab !== "about"}>
+          <div className="about-brand">
+            <span className="brand-symbol about-symbol" aria-hidden="true"><AudioLines size={26} /></span>
+            <div><h2>会音 Huiyin</h2><p>每一次讨论，都值得记录。</p></div>
+          </div>
+          <div className="about-version"><span>当前版本</span><strong>v{version}</strong></div>
+          <p className="about-description">会音是一款会议听记与 AI 助手应用，帮助你记录讨论、回顾会议和整理想法。</p>
         </section>
       </div>
     </>

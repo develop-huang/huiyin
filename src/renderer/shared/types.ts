@@ -34,6 +34,10 @@ export type ModelStatus = { ok: boolean; name?: string; ready?: boolean; cancele
 
 declare global {
   interface Window {
+    huiyinMeetingControl?: {
+      onRequest: (listener: (request: { id: string; action: 'start' | 'current' | 'stop'; title?: string; limit?: number; offset?: number }) => void) => () => void;
+      reply: (id: string, result: { ok: boolean; error?: string; [key: string]: unknown }) => void;
+    };
     huiyinMcp?: { copy?: (text: string) => Promise<{ok:boolean}>; getConfig: () => Promise<{available: boolean; reason?: string; config?: {mcpServers: Record<string, {command: string; args: string[]; env: Record<string, string>}>}}> };
     huiyinProfile?: {
       read: () => Promise<{ok:boolean; data?:AssistantProfile; error?:string}>;
