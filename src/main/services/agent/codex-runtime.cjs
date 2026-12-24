@@ -1,4 +1,5 @@
 const path = require('node:path');
+const {createAgentEnvironment} = require('../runtime/agent-environment.cjs');
 const fs = require('node:fs');
 const { createHash } = require('node:crypto');
 
@@ -15,7 +16,7 @@ function createCodexRuntime({ home, executable, database, Codex, getWorkingDirec
       fs.mkdirSync(home, { recursive: true, mode: 0o700 });
       const Client = Codex || (await import('@openai/codex-sdk')).Codex;
       client = new Client({
-        env: { PATH: process.env.PATH || '', HOME: home, OPENAI_API_KEY: config.key },
+        env: createAgentEnvironment({home,key:config.key}),
         configOverrides: [
           'mcp_servers.meetings.tools={list_meetings={approval_mode="approve"},get_meeting={approval_mode="approve"},start_meeting={approval_mode="approve"},get_current_meeting={approval_mode="approve"},stop_meeting={approval_mode="approve"}}',
           'mcp_servers.web.tools={web_search={approval_mode="approve"},web_fetch={approval_mode="approve"}}',

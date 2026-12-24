@@ -1,3 +1,4 @@
+const cleanup = require('./helpers/cleanup.cjs');
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
@@ -9,13 +10,13 @@ async function setup(t,register) {
  const sender={isDestroyed:()=>false,send:(channel,data)=>events.push({channel,data})};
  const event={trusted:true,sender};
  const backend=createBackend({ipcMain:{handle:(k,f)=>handlers.set(k,f),removeHandler:k=>handlers.delete(k)},getEvent:()=>event});
- const dispose=register(backend.ipcMain);if(dispose)t.after(dispose);
+ const dispose=register(backend.ipcMain);if(dispose)cleanup(t, dispose);
  const server=createPreviewProfileBridge({service:{read:()=>({})},backend,origin:'http://127.0.0.1:4178'});
- await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));cleanup(t, ()=>new Promise(resolve=>server.close(resolve)));
  const http=(channel,...args)=>fetch(`http://127.0.0.1:${server.address().port}/profile`,{method:'POST',headers:{origin:'http://127.0.0.1:4178','content-type':'application/json','x-huiyin-preview':'1'},body:JSON.stringify({action:'invoke',channel,args})});
  return {backend,events,http,desktop:(channel,...args)=>handlers.get(channel)(event,...args)};
 }
-function directory(t) {const dir=fs.mkdtempSync(path.join(os.tmpdir(),'huiyin-backend-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));return dir;}
+function directory(t) {const dir=fs.mkdtempSync(path.join(os.tmpdir(),'huiyin-backend-'));cleanup(t, ()=>fs.rmSync(dir,{recursive:true,force:true,maxRetries:10,retryDelay:50}));return dir;}
 
 test('model selection and native file chooser share one manager across both transports',async t=>{
  const {createModelManager}=require('../src/main/services/models/manager.cjs');
@@ -23,7 +24,7 @@ test('model selection and native file chooser share one manager across both tran
  const dir=directory(t);
  function model(name){const folder=path.join(dir,name);fs.mkdirSync(folder);fs.writeFileSync(path.join(folder,'config.json'),'{"model_type":"whisper"}');fs.writeFileSync(path.join(folder,'weights.npz'),'test');return folder;}
  const first=model('我的模型一'),second=model('我的模型二');
- const manager=createModelManager({dataDir:path.join(dir,'data'),defaults:{asr:first,tts:''}});
+ const manager=createModelManager({platform:'darwin',dataDir:path.join(dir,'data'),defaults:{asr:first,tts:''}});
  const f=await setup(t,ipcMain=>registerModelIpc({ipcMain,isAuthorized:e=>e.trusted,window:{},dialog:{showOpenDialog:async()=>({canceled:false,filePaths:[second]})},manager}));
  assert.equal((await (await f.http('huiyin:models:status','asr')).json()).localModels[0].name,'我的模型一');
  assert.equal((await (await f.http('huiyin:models:choose','asr')).json()).ok,true);
@@ -59,7 +60,7 @@ test('web assistant shares the desktop runtime lock, cancellation and progress',
 test('HTTP preserves PCM input and speech output using the same desktop handlers',async t=>{
  const {registerLiveIpc}=require('../src/main/services/transcription/live-ipc.cjs');const chunks=[];
  const f=await setup(t,ipcMain=>{
-  const live=registerLiveIpc({ipcMain,isAuthorized:e=>e.trusted,config:{pythonPath:'/tmp',workerPath:'/tmp',modelPath:'/tmp',vadPath:'/tmp'},createClient:()=>({feed:async bytes=>{chunks.push(Array.from(bytes));return ['文本'];},finish:async()=>['尾音'],close:async()=>{}})});
+  const live=registerLiveIpc({ipcMain,isAuthorized:e=>e.trusted,config:{pythonPath:require('node:os').tmpdir(),workerPath:require('node:os').tmpdir(),modelPath:require('node:os').tmpdir(),vadPath:require('node:os').tmpdir()},createClient:()=>({feed:async bytes=>{chunks.push(Array.from(bytes));return ['文本'];},finish:async()=>['尾音'],close:async()=>{}})});
   ipcMain.handle('huiyin:speech:preview',()=>({ok:true,audio:Uint8Array.from([82,73,70,70,255])}));
   return ()=>live.dispose();
  });

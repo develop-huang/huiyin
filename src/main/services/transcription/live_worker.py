@@ -5,6 +5,7 @@ Usage: live_worker.py /absolute/whisper/model /absolute/silero_vad.jit
 Input: {id, op:'feed', audio:base64 PCM16LE} or {id, op:'finish'}.
 Output: {id, texts:[...]} or {id, error:{code,message}}. Serial use only.
 """
+import argparse
 import base64
 import binascii
 import json
@@ -16,6 +17,7 @@ import sys
 sys.dont_write_bytecode = True
 import whisper_worker as whisper
 from vad_segmenter import Segmenter, SileroDetector
+from backends import get_backend
 
 MAX_AUDIO_BYTES = whisper.MAX_AUDIO_BYTES
 MAX_MESSAGE_BYTES = whisper.MAX_MESSAGE_BYTES
@@ -105,13 +107,15 @@ def serve(input_stream, output_stream, session):
 
 
 def main(argv=None):
-    args = sys.argv[1:] if argv is None else argv
-    if len(args) != 2:
-        print('用法: live_worker.py <本地 Whisper 模型目录> <本地 VAD 模型文件>', file=sys.stderr)
-        return 2
+    parser = argparse.ArgumentParser(description='Local microphone transcription worker')
+    parser.add_argument('--backend', choices=('mlx', 'faster-whisper'), default='mlx')
+    parser.add_argument('model')
+    parser.add_argument('vad')
+    args = parser.parse_args(argv)
+    backend = get_backend(args.backend)
     try:
-        model_path = whisper.validate_model_path(args[0])
-        vad_path = Path(args[1])
+        model_path = backend.validate_model_path(args.model)
+        vad_path = Path(args.vad)
         if not vad_path.is_absolute() or not vad_path.is_file():
             raise ValueError('invalid model')
     except (ValueError, OSError):
@@ -120,9 +124,13 @@ def main(argv=None):
     with whisper.open_protocol_stream() as protocol:
         whisper.disable_network()
         try:
-            detector = SileroDetector(vad_path)
-            detector.torch.set_num_threads(1)
-            session = Session(detector, model_path)
+            if args.backend == 'faster-whisper':
+                from onnx_detector import OnnxDetector
+                detector = OnnxDetector(vad_path)
+            else:
+                detector = SileroDetector(vad_path)
+                detector.torch.set_num_threads(1)
+            session = Session(detector, model_path, transcribe=backend.create_transcriber(model_path))
             serve(sys.stdin.buffer, protocol, session)
         except Exception:
             return 1

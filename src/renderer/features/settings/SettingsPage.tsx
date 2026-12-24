@@ -178,10 +178,11 @@ export function SettingsPage({ profile, onProfileChange, onReasoningChange }: { 
     finally { setModelSaving(old=>({...old,[kind]:false})); }
   }
   function localSaveButton(kind: "asr" | "tts") {
-    return <button className="ui-action ui-primary section-save" type="button" disabled={!window.huiyinModels || !localModels[kind].ok || modelSaving[kind]} onClick={()=>void saveLocalModel(kind)}>{modelSaving[kind] ? "保存中…" : "保存设置"}</button>;
+    return <button className="ui-action ui-primary section-save" type="button" disabled={!window.huiyinModels || !localModels[kind].ok || localModels[kind].supported === false || modelSaving[kind]} onClick={()=>void saveLocalModel(kind)}>{modelSaving[kind] ? "保存中…" : "保存设置"}</button>;
   }
   function modelControls(kind: "asr" | "tts") {
     const info=localModels[kind];
+    if (info.supported === false) return <p role="status">{info.error}</p>;
     if (!info.ok) return <p role={info.error ? "alert" : "status"}>{info.error || "正在读取模型配置…"}</p>;
     const models=(info.models || []).filter(item=>modelFilter[kind] === "all" || item.installed);
     return <div className="model-browser">
@@ -278,7 +279,7 @@ export function SettingsPage({ profile, onProfileChange, onReasoningChange }: { 
           <p>选择一个本地语音合成模型，切换时会自动保存。试听使用当前模型；自动语音回复仍在开发中。</p>
           {modelControls("tts")}
           <p role="status">{speechStatus}</p>
-          <button className="ui-action" type="button" disabled={speechBusy || !window.huiyinSpeech} onClick={() => void previewSpeech()}>{speechBusy ? "正在试听…" : "试听本地语音"}</button>
+          <button className="ui-action" type="button" disabled={speechBusy || !window.huiyinSpeech || localModels.tts.supported === false} onClick={() => void previewSpeech()}>{speechBusy ? "正在试听…" : "试听本地语音"}</button>
         </section>
         <section className="settings-card" role="tabpanel" id="settings-panel-assistant" aria-labelledby="settings-tab-assistant" hidden={activeTab !== "assistant"}>
           <AssistantSettings profile={profile} onChange={onProfileChange} />

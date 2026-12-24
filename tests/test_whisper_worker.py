@@ -141,7 +141,7 @@ s=importlib.util.spec_from_file_location('worker', sys.argv[1])
 m=importlib.util.module_from_spec(s); s.loader.exec_module(m)
 def backend(pcm, model, lang):
     os.write(1, b'PRIVATE_NATIVE_STDOUT\n'); os.write(2, b'PRIVATE_NATIVE_STDERR\n')
-    ctypes.CDLL(None).printf(b'PRIVATE_BUFFERED_STDOUT\n')
+    ctypes.CDLL('msvcrt' if os.name == 'nt' else None).printf(b'PRIVATE_BUFFERED_STDOUT\n')
     if lang == 'en': raise RuntimeError('private failure')
     return 'ok'
 request=lambda ident,lang: json.dumps({'id':ident,'audio':'AQA=','language':lang}).encode()+b'\n'

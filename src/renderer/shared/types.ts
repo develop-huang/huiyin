@@ -30,7 +30,7 @@ export type RuntimeInfo = {
 };
 
 export type LocalModel = {id: string; name: string; size: string; description: string; badge: string; tags: string[]; installed: boolean; source?: "local" | "downloaded" | null; selected: boolean; job?: {state: string; error?: string; received?: number; total?: number} | null};
-export type ModelStatus = { ok: boolean; name?: string; ready?: boolean; canceled?: boolean; error?: string; models?: LocalModel[]; localModels?: {id:string; name:string; selected:boolean}[]; custom?: {name:string; selected:boolean} | null };
+export type ModelStatus = { ok: boolean; supported?: boolean; name?: string; ready?: boolean; canceled?: boolean; error?: string; models?: LocalModel[]; localModels?: {id:string; name:string; selected:boolean}[]; custom?: {name:string; selected:boolean} | null };
 
 declare global {
   interface Window {

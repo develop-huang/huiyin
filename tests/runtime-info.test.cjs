@@ -1,3 +1,4 @@
+const cleanup = require('./helpers/cleanup.cjs');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -7,7 +8,7 @@ const { CHANNEL, registerRuntimeInfo } = require('../src/main/services/transcrip
 
 test('only the trusted page can read the configured paths and local candidate', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'huiyin-runtime-info-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  cleanup(t, () => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
   const modelPath = path.join(dir, 'custom-whisper');
   const ttsCandidatePath = path.join(dir, 'local-tts');
   fs.mkdirSync(modelPath); fs.mkdirSync(ttsCandidatePath);
@@ -32,8 +33,8 @@ test('only the trusted page can read the configured paths and local candidate', 
 });
 
 test('runtime information follows the currently selected models instead of startup defaults',t=>{
- const dir=fs.mkdtempSync(path.join(os.tmpdir(),'huiyin-selected-info-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'huiyin-selected-info-'));cleanup(t, ()=>fs.rmSync(dir,{recursive:true,force:true,maxRetries:10,retryDelay:50}));
  const asr=path.join(dir,'selected-asr'),tts=path.join(dir,'my-finetuned-tts');fs.mkdirSync(asr);fs.mkdirSync(tts);
- let handler;const dispose=registerRuntimeInfo({ipcMain:{handle:(_key,fn)=>handler=fn,removeHandler(){}},isAuthorized:()=>true,config:{pythonPath:'/tmp/python',modelPath:'/default-asr',vadPath:'/tmp/vad',getModelPath:()=>asr},ttsCandidatePath:'/default-tts',getTtsModelPath:()=>tts});t.after(dispose);
+ let handler;const dispose=registerRuntimeInfo({ipcMain:{handle:(_key,fn)=>handler=fn,removeHandler(){}},isAuthorized:()=>true,config:{pythonPath:'/tmp/python',modelPath:'/default-asr',vadPath:'/tmp/vad',getModelPath:()=>asr},ttsCandidatePath:'/default-tts',getTtsModelPath:()=>tts});cleanup(t, dispose);
  assert.equal(handler({}).asr.modelPath,asr);assert.equal(handler({}).ttsCandidate.modelPath,tts);
 });

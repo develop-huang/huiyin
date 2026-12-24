@@ -1,3 +1,4 @@
+const cleanup = require('./helpers/cleanup.cjs');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -9,15 +10,15 @@ const { openOrmDatabase } = require('../src/main/services/storage/orm/database.c
 
 test('stdio MCP exposes meeting tools and isolates meeting query results', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'huiyin-mcp-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  cleanup(t, () => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
   const file = path.join(dir, 'data.sqlite');
   const store = openOrmDatabase(file);
   store.initialize([{ id: 'test-1', title: '测试会议', time: 100, notes: [{ id: 'note-1', text: '测试内容', time: 101 }] }], 'test');
-  t.after(() => store.close());
+  cleanup(t, () => store.close());
   const client = new Client({ name: 'test-client', version: '1.0.0' });
   const transport = new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '../src/main/services/agent/mcp-server.cjs')], env: { ...process.env, HUIYIN_MCP_DATABASE: file } });
   await client.connect(transport);
-  t.after(() => client.close());
+  cleanup(t, () => client.close());
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(tool => tool.name).sort(), ['get_current_meeting', 'get_meeting', 'list_meetings', 'start_meeting', 'stop_meeting']);
   const list = await client.callTool({ name: 'list_meetings', arguments: {} });
@@ -41,7 +42,7 @@ test('MCP routes meeting control through the running desktop', async t => {
   } });
   const client = new Client({ name:'control-test', version:'1' });
   await client.connect(new StdioClientTransport({command:process.execPath,args:[path.join(__dirname,'../src/main/services/agent/mcp-server.cjs')],env:{...process.env,HUIYIN_MCP_DATABASE:path.join(dir,'huiyin.sqlite')}}));
-  t.after(async () => { await client.close(); await control.close(); db.close(); fs.rmSync(dir,{recursive:true,force:true}); });
+  cleanup(t, async () => { await client.close(); await control.close(); db.close(); fs.rmSync(dir,{recursive:true,force:true,maxRetries:10,retryDelay:50}); });
   const started = await client.callTool({name:'start_meeting',arguments:{title:'主题'}});
   assert.equal(JSON.parse(started.content[0].text).meeting.title,'主题');
   const current = await client.callTool({name:'get_current_meeting',arguments:{limit:10}});

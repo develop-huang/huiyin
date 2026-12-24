@@ -1,4 +1,5 @@
 const os = require('node:os');
+const {version} = require('../../../../package.json');
 const path = require('node:path');
 const { McpServer } = require('@modelcontextprotocol/sdk/server/mcp.js');
 const { StdioServerTransport } = require('@modelcontextprotocol/sdk/server/stdio.js');
@@ -9,7 +10,7 @@ const { requestControl } = require('./meeting-control-bridge.cjs');
 async function main() {
   const database = openMeetingQuery(process.env.HUIYIN_MCP_DATABASE || path.join(os.homedir(), 'huiyin', 'huiyin.sqlite'));
   const dataDir = path.dirname(process.env.HUIYIN_MCP_DATABASE || path.join(os.homedir(), 'huiyin', 'huiyin.sqlite'));
-  const server = new McpServer({ name: 'huiyin-meetings', version: '0.1.0' });
+  const server = new McpServer({ name: 'huiyin-meetings', version });
   const pagination = { limit: z.number().int().min(1).max(100).optional(), offset: z.number().int().min(0).max(1000000).optional() };
   const result = value => ({ content: [{ type: 'text', text: JSON.stringify(value) }] });
   const fail = message => ({ isError: true, content: [{ type: 'text', text: message }] });

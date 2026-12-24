@@ -5,7 +5,7 @@ function setup(makeClient) {
  const handlers = new Map();
  const ipcMain={handle(c,h){handlers.set(c,h)},removeHandler(c){handlers.delete(c)}};
  const event={trusted:true}; const bad={trusted:false};
- const live=registerLiveIpc({ipcMain,isAuthorized:e=>!!e.trusted,config:{pythonPath:'/tmp',workerPath:'/tmp',modelPath:'/tmp',vadPath:'/tmp'},createClient:makeClient});
+ const live=registerLiveIpc({ipcMain,isAuthorized:e=>!!e.trusted,config:{pythonPath:require('node:os').tmpdir(),workerPath:require('node:os').tmpdir(),modelPath:require('node:os').tmpdir(),vadPath:require('node:os').tmpdir()},createClient:makeClient});
  const call=(name,...args)=>handlers.get(`huiyin:transcription:${name}`)(...args);
  return {call,live,event,bad,handlers};
 }

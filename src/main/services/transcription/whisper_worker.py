@@ -121,7 +121,7 @@ def silence_inference_output():
             finally:
                 # C stdio can buffer data beyond the native function's return.
                 sink.flush()
-                ctypes.CDLL(None).fflush(None)
+                ctypes.CDLL('msvcrt' if os.name == 'nt' else None).fflush(None)
         finally:
             try:
                 os.dup2(saved_stdout, 1)
@@ -182,6 +182,10 @@ def open_protocol_stream():
     Invoke only in this dedicated single-worker process before starting inference.
     Direct library use of serve() alone does not provide lifetime-wide isolation.
     """
+    if os.name == 'nt':
+        import msvcrt
+        msvcrt.setmode(sys.stdin.fileno(), os.O_BINARY)
+        msvcrt.setmode(1, os.O_BINARY)
     protocol = os.fdopen(os.dup(1), 'wb', buffering=0)
     try:
         saved_stderr = os.dup(2)

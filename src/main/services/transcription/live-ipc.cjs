@@ -20,14 +20,15 @@ function registerLiveIpc({ ipcMain, isAuthorized, config, createClient = createL
     if (!isAuthorized(event)) return failed('没有权限使用听记');
     if (client || stopping) return failed('听记已经启动');
     const activeConfig = { ...config, modelPath: typeof config.getModelPath === "function" ? config.getModelPath() : config.modelPath };
-    if (![activeConfig.pythonPath, activeConfig.workerPath, activeConfig.modelPath, activeConfig.vadPath].every(existsSync))
+    const runtimeFiles = activeConfig.workerExecutable ? [activeConfig.workerExecutable] : [activeConfig.pythonPath, activeConfig.workerPath];
+    if (![...runtimeFiles, activeConfig.modelPath, activeConfig.vadPath].every(existsSync))
       return failed('本地语音模型或运行环境未找到，请检查安装');
     let current;
     try {
       current = createClient(activeConfig);
       client = current;
-      // A silent VAD frame verifies the Python process and VAD model loaded;
-      // Whisper itself loads lazily when the first speech segment arrives.
+      // A silent frame verifies the worker and VAD; the CPU backend also
+      // loads its Whisper model before acknowledging the first request.
       await current.feed(Buffer.alloc(1024));
       if (client !== current || stopping) return failed('听记启动已取消');
       return { ok: true };

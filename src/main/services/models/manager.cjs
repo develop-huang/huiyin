@@ -3,24 +3,13 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const catalogFiles = require('./catalog-files.json');
 
-const MODELS = [
-  {id:'whisper-base',kind:'asr',repo:'mlx-community/whisper-base-mlx',name:'Whisper Base',size:'约 137 MB',description:'体积小、速度快，适合日常简短对话。',badge:'轻量', tags:['本地','多语言','停顿后出字']},
-  {id:'whisper-small',kind:'asr',repo:'mlx-community/whisper-small-mlx',name:'Whisper Small',size:'约 459 MB',description:'速度和识别效果较均衡，适合一般会议。',badge:'推荐',tags:['本地','多语言','停顿后出字']},
-  {id:'whisper-turbo',kind:'asr',repo:'mlx-community/whisper-large-v3-turbo',name:'Whisper Large V3 Turbo',size:'约 1.5 GB',description:'更大的多语言模型，适合注重识别效果的会议。',badge:'高质量',tags:['本地','多语言','停顿后出字']},
-  {id:'qwen-06b',kind:'tts',repo:'mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit',name:'Qwen3-TTS 0.6B',size:'约 1.85 GB',description:'较小的本地语音合成模型，生成速度较快。',badge:'轻量',tags:['本地','语音合成']},
-  {id:'qwen-17b',kind:'tts',repo:'mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit',name:'Qwen3-TTS 1.7B',size:'约 2.89 GB',description:'较大的本地语音合成模型，需要更多存储空间。',badge:'高质量',tags:['本地','语音合成']},
-];
-const DEFAULT = {asr:'whisper-small',tts:'qwen-17b'};
-function valid(kind, folder) {
-  try {
-    if (!path.isAbsolute(folder) || !fs.statSync(folder).isDirectory()) return false;
-    const c=JSON.parse(fs.readFileSync(path.join(folder,'config.json'),'utf8'));
-    if (kind==='asr') return c.model_type==='whisper' && ['weights.npz','weights.safetensors'].some(f=>fs.statSync(path.join(folder,f),{throwIfNoEntry:false})?.isFile());
-    if (kind==='tts') return c.model_type==='qwen3_tts' && fs.statSync(path.join(folder,'model.safetensors'),{throwIfNoEntry:false})?.isFile() && fs.statSync(path.join(folder,'speech_tokenizer','model.safetensors'),{throwIfNoEntry:false})?.isFile();
-    return false;
-  } catch { return false; }
-}
-function createModelManager({dataDir, defaults, baseUrl='https://www.modelscope.cn/models', manifest=catalogFiles}) {
+const {getModelCatalog, validateModel, MLX_MODELS: MODELS} = require('./catalog.cjs');
+const valid = (kind, folder) => validateModel(kind, folder, 'mlx');
+function createModelManager({dataDir, defaults = {}, baseUrl='https://www.modelscope.cn/models', manifest=catalogFiles, platform = process.platform}) {
+  const catalog = getModelCatalog(platform);
+  const MODELS = catalog.models, DEFAULT = catalog.defaults;
+  const valid = (kind, folder) => validateModel(kind, folder, catalog.format);
+  const unsupported = () => ({ok:false,supported:false,error:'Windows 暂不支持 MLX 语音合成试听。'});
   const file=path.join(dataDir,'model-settings.json'); let saved={}; const jobs={}, controllers={};
   try { const v=JSON.parse(fs.readFileSync(file,'utf8')); if(v && typeof v==='object' && !Array.isArray(v)) saved=v; } catch {}
   function getPath(kind) { return typeof saved[kind]==='string' ? saved[kind] : (defaults[kind] || ''); }
@@ -44,13 +33,15 @@ function createModelManager({dataDir, defaults, baseUrl='https://www.modelscope.
   function localId(folder) { return 'local:'+crypto.createHash('sha256').update(folder).digest('hex'); }
   function persist(next) { fs.mkdirSync(dataDir,{recursive:true}); const temp=file+'.tmp'; fs.writeFileSync(temp,JSON.stringify(next),{mode:0o600});fs.renameSync(temp,file);saved=next; }
   function status(kind) {
+    if (kind === 'tts' && !catalog.ttsSupported) return {...unsupported(),ok:true,ready:false,models:[],localModels:[]};
     const folder=getPath(kind), known=installed();
     const models=MODELS.filter(m=>m.kind===kind).map(m=>{const dir=known[m.id];const isInstalled=typeof dir==='string' && valid(kind,dir);return {...m,repo:undefined,installed:isInstalled,source:isInstalled?'downloaded':null,selected:isInstalled && dir===folder,job:jobs[m.id]||null};});
     const localModels=localFolders(kind).map(dir=>({id:localId(dir),name:path.basename(dir),selected:dir===folder}));
-    return {ok:true,kind,name:folder?path.basename(folder):'',ready:valid(kind,folder),models,localModels};
+    return {ok:true,supported:true,kind,name:folder?path.basename(folder):'',ready:valid(kind,folder),models,localModels};
   }
   function select(kind, folder, modelId) {
-    if (!DEFAULT[kind] || !valid(kind,folder)) return {ok:false,error:'模型文件夹不完整或格式不兼容，请选择对应的 MLX 模型文件夹。'};
+    if (kind === 'tts' && !catalog.ttsSupported) return unsupported();
+    if (!DEFAULT[kind] || !valid(kind,folder)) return {ok:false,error:`模型文件夹不完整或格式不兼容，请选择对应的 ${catalog.format === 'mlx' ? 'MLX' : 'CTranslate2'} 模型文件夹。`};
     const known=installed(), local={asr:localFolders('asr'),tts:localFolders('tts')};
     if (managed(folder)) { const id=MODELS.find(m=>m.id===modelId && m.kind===kind)?.id || identify(kind,folder); if(id)known[id]=folder; }
     else local[kind]=[...new Set([...localFolders(kind),folder])];
@@ -58,12 +49,14 @@ function createModelManager({dataDir, defaults, baseUrl='https://www.modelscope.
     catch { return {ok:false,error:'模型配置保存失败'}; }
   }
   function use(kind,id) {
+    if (kind === 'tts' && !catalog.ttsSupported) return unsupported();
     if(typeof id==='string' && id.startsWith('local:')) { const folder=localFolders(kind).find(dir=>localId(dir)===id); return folder ? select(kind,folder) : {ok:false,error:'本地模型不可用'}; }
     if(id==='custom') { const folder=saved._custom?.[kind]; return folder ? select(kind,folder) : {ok:false,error:'本地模型不可用'}; }
     const item=MODELS.find(m=>m.id===id && m.kind===kind), folder=installed()[id];
     return item && folder ? select(kind,folder,id) : {ok:false,error:'模型尚未下载或不可用'};
   }
   function download(kind, id=DEFAULT[kind]) {
+    if (kind === 'tts' && !catalog.ttsSupported) return unsupported();
     const item=MODELS.find(m=>m.id===id && m.kind===kind);
     if(!item) return {ok:false,error:'模型类型无效'};
     if(jobs[id]?.state==='downloading') return {ok:false,error:'正在下载'};
@@ -101,11 +94,13 @@ function createModelManager({dataDir, defaults, baseUrl='https://www.modelscope.
     return {ok:true};
   }
   function save(kind) {
+    if (kind === 'tts' && !catalog.ttsSupported) return unsupported();
     if (!DEFAULT[kind]) return {ok:false,error:'模型类型无效'};
     const folder=getPath(kind), id=Object.keys(installed()).find(key => installed()[key] === folder && MODELS.some(m => m.id === key && m.kind === kind));
     return select(kind,folder,id);
   }
   function cancel(kind,id) {
+    if (kind === 'tts' && !catalog.ttsSupported) return unsupported();
     if (!MODELS.some(m=>m.id===id && m.kind===kind)) return {ok:false,error:'模型类型无效'};
     if (!controllers[id]) return jobs[id]?.state === 'complete' ? {ok:true} : {ok:false,error:'没有正在下载的模型'};
     controllers[id].abort(); return {ok:true};

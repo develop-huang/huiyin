@@ -18,16 +18,16 @@ function registerRuntimeInfo({ ipcMain, isAuthorized, config, ttsCandidatePath, 
     return {
       ok: true,
       asr: {
-        runtime: "mlx-whisper（Python）",
+        runtime: config.backend === "faster-whisper" ? "faster-whisper（CPU · int8）" : "mlx-whisper（Python）",
         modelName: path.basename(selectedModel),
-        pythonPath,
+        pythonPath: config.workerExecutable || pythonPath,
         modelPath: selectedModel,
         vadPath,
-        pythonPresent: fs.existsSync(pythonPath),
+        pythonPresent: fs.existsSync(config.workerExecutable || pythonPath),
         modelPresent: fs.existsSync(selectedModel),
         vadPresent: fs.existsSync(vadPath),
       },
-      ttsCandidate: fs.existsSync(selectedTts)
+      ttsCandidate: !!selectedTts && fs.existsSync(selectedTts)
         ? { modelName: path.basename(selectedTts), modelPath: selectedTts }
         : null,
     };

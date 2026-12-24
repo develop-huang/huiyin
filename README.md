@@ -4,7 +4,7 @@
   <p>开会时专心讨论，会音帮你记下来。</p>
 </div>
 
-会音是一个 macOS 会议听记工具。它把麦克风里的声音转成文字，保存在本机。开会时可以随时查看已经说过的内容，结束后也能生成摘要、回看记录，或者继续补充。
+会音是一个支持 macOS 和 Windows 的会议听记工具。它把麦克风里的声音转成文字，保存在本机。开会时可以随时查看已经说过的内容，结束后也能生成摘要、回看记录，或者继续补充。
 
 你可以在会音里直接向 AI 提问，也可以通过 MCP 将会议记录接入 **Codex、Claude Code、WorkBuddy、Trae** 等工具，让自己常用的 AI 助手帮忙记录、查询和总结会议。
 
@@ -23,7 +23,7 @@
 3. 需要暂时停止时，点击 **暂停听记**；结束时点击 **结束会议**。
 4. 在 **会议记录** 中回看文字。配置好云端模型后，可以生成摘要或向会音助手提问。
 
-首次使用听记前，需要允许会音使用麦克风，并准备好语音模型和运行环境。模型可在 **设置 → 会议听记** 中下载或选择；Python 依赖和 VAD 权重的配置见[运行环境](#运行环境)。
+首次使用听记前，需要允许会音使用麦克风，并在 **设置 → 会议听记** 中下载或选择模型。Windows 安装包已包含语音运行环境和 VAD；macOS 的 Python 依赖与 VAD 权重配置见[运行环境](#运行环境)。
 
 ![会议听记模型设置](docs/images/settings-asr.png)
 
@@ -67,11 +67,16 @@
 
 ## 运行环境
 
-会音以 Apple 芯片 Mac 为主要运行环境。安装应用或下载模型后，听记所需的 Python 环境和 Silero VAD 权重仍需要单独准备。
+| 系统 | 本地听记引擎 | 安装后还需要什么 |
+| --- | --- | --- |
+| Apple 芯片 macOS | MLX Whisper | 单独准备 Python 依赖、模型和 Silero VAD 权重 |
+| Windows 10 / 11 x64 | faster-whisper，CPU / int8 | 在设置中下载或导入 CTranslate2 Whisper 模型 |
 
-本地听记使用 MLX Whisper 和 Silero VAD，需要一个包含 `mlx_whisper`、`torch` 和 `numpy` 的 Python 环境、兼容的 Whisper 模型目录，以及 Silero VAD 的 TorchScript 权重。
+Windows 安装包自带语音 worker 和 ONNX VAD，无需另外安装 Python，也不要求 NVIDIA 显卡。建议先使用 Whisper Base；更大的模型会增加 CPU 转写耗时。MLX 与 CTranslate2 的权重格式不同，不能直接混用。
 
-默认查找位置：
+Windows 暂不支持依赖 MLX 的 Qwen 语音合成试听；设置页会说明原因。会议听记、记录、MCP 和 AI 文字功能不依赖这项试听功能。
+
+macOS 听记需要包含 `mlx_whisper`、`torch` 和 `numpy` 的 Python 环境、兼容的 MLX Whisper 模型目录，以及 Silero VAD 的 TorchScript 权重。默认查找位置：
 
 | 项目 | 默认路径 |
 | --- | --- |
@@ -79,14 +84,15 @@
 | Whisper 模型 | `~/Desktop/Qwen3-TTS/models/whisper-small-mlx` |
 | Silero VAD 权重 | `~/Library/Application Support/huiyin/models/silero-vad/silero_vad.jit` |
 
-也可以在设置中选择 Whisper 模型。文本转语音试听需要相应模型和包含 `mlx_audio` 的运行环境。
+macOS 文本转语音试听还需要相应模型和包含 `mlx_audio` 的运行环境。
 
 ### 从源码运行
 
-准备 macOS、Node.js 22 和 npm，在项目目录执行：
+准备 Node.js 22 或更新版本和 npm，在项目目录执行：
 
 ```bash
 npm install
+npx electron-builder install-app-deps
 npm run dev
 ```
 
@@ -105,7 +111,19 @@ export HUIYIN_ASR_MODEL="/绝对路径/到/whisper模型目录"
 export HUIYIN_VAD_MODEL="/绝对路径/到/silero_vad.jit"
 ```
 
-当前仓库尚未提供完整的安装包构建流程或语音环境自动安装流程。
+### 构建 Windows 安装包
+
+在 Windows x64 上构建，以便使用对应的 Electron 和 SQLite 原生模块。构建机需要 Node.js、npm、uv，以及 CPython 3.12 x64：
+
+```powershell
+npm ci
+uv venv --python 3.12 .build-venv
+uv pip install --python .build-venv/Scripts/python.exe -r build/requirements-windows.txt
+$env:HUIYIN_BUILD_PYTHON = (Resolve-Path .build-venv/Scripts/python.exe).Path
+npm run dist:win
+```
+
+安装包生成在 `dist-electron/Huiyin-<版本>-windows-x64-setup.exe`。运行安装包后按提示安装；模型在应用内下载。完整方案和验收要求见 [Windows 适配设计](docs/design/windows-support.md)。
 
 ## 数据保存在哪里
 
@@ -113,7 +131,7 @@ export HUIYIN_VAD_MODEL="/绝对路径/到/silero_vad.jit"
 | --- | --- |
 | 会议记录、摘要、助手对话及部分设置 | `~/huiyin/huiyin.sqlite` |
 | 助手运行数据 | `~/huiyin/data/` |
-| 下载的模型及部分应用配置 | `~/Library/Application Support/huiyin/` |
+| 下载的模型及部分应用配置 | macOS：`~/Library/Application Support/huiyin/`；Windows：`%APPDATA%\Huiyin\` |
 | 云端模型密钥 | 使用 Electron 的安全存储机制保护 |
 | 麦克风音频 | 在本机内存中处理，不保存录音文件 |
 
@@ -130,7 +148,7 @@ docs/           设计与调研资料
 运行 JavaScript 测试：
 
 ```bash
-ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron --test tests/*.test.cjs
+npm test
 ```
 
 开发浏览器页面依赖正在运行的桌面端后端，并与桌面端读取同一份数据。项目资料可查看 [技术方案](docs/design/技术方案.md) 和 [数据存储](docs/design/数据存储.md)。

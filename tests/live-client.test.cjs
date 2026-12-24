@@ -15,7 +15,7 @@ for line in sys.stdin:
 `;
 async function fixture(mode,fn,options={}) {
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'huiyin-live-client-'));const worker=path.join(dir,'worker.py');fs.writeFileSync(worker,script);
- const client=createLiveClient({pythonPath:'/usr/bin/python3',workerPath:worker,modelPath:mode,vadPath:'ignored',...options});
+ const client=createLiveClient({pythonPath:require('./helpers/python.cjs'),workerPath:worker,modelPath:mode,vadPath:'ignored',...options});
  try {await fn(client)} finally {await client.close();fs.rmSync(dir,{recursive:true,force:true})}
 }
 test('serial requests complete in order and finish closes cleanly',async()=>fixture('normal',async c=>{

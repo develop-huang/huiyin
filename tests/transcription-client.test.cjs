@@ -40,7 +40,7 @@ async function fixture(mode, run, options = {}) {
   const model = path.join(directory, mode);
   fs.writeFileSync(script, fakeWorker);
   fs.mkdirSync(model);
-  const client = createWorkerClient({ pythonPath: "/usr/bin/python3", modelPath: model, workerPath: script, ...options });
+  const client = createWorkerClient({ pythonPath: require('./helpers/python.cjs'), modelPath: model, workerPath: script, ...options });
   try { await run(client); }
   finally { await client.close(); fs.rmSync(directory, { recursive: true, force: true }); }
 }
@@ -149,10 +149,10 @@ test("spawn failure is sanitized and does not hang cleanup", async () => {
   } finally { await client.close(); }
 });
 
-test("closed worker stdin produces a sanitized write error", async () => {
+test("closed worker stdin produces a sanitized transport failure", async () => {
   await fixture("closed_stdin", async (client) => {
     await new Promise((resolve) => setTimeout(resolve, 150));
-    await assert.rejects(client.transcribe(Buffer.alloc(2)), code("HUIYIN_ASR_WRITE_FAILED"));
+    await assert.rejects(client.transcribe(Buffer.alloc(2)), error => ["HUIYIN_ASR_WRITE_FAILED", "HUIYIN_ASR_PROCESS_FAILED"].includes(error.code) && error.message === error.code);
     await assert.rejects(client.transcribe(Buffer.alloc(2)), code("HUIYIN_ASR_UNAVAILABLE"));
   });
 });
@@ -164,7 +164,7 @@ test("real Python worker accepts an isolated silent PCM request", async () => {
   fs.writeFileSync(path.join(model, "config.json"), '{"model_type":"whisper"}');
   fs.writeFileSync(path.join(model, "weights.npz"), "fixture");
   const workerPath = path.resolve(__dirname, "../src/main/services/transcription/whisper_worker.py");
-  const client = createWorkerClient({ pythonPath: "/usr/bin/python3", modelPath: model, workerPath, timeoutMs: 5000 });
+  const client = createWorkerClient({ pythonPath: require('./helpers/python.cjs'), modelPath: model, workerPath, timeoutMs: 5000 });
   try { assert.equal(await client.transcribe(Buffer.alloc(2)), ""); }
   finally { await client.close(); fs.rmSync(directory, { recursive: true, force: true }); }
 });

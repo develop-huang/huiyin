@@ -6,3 +6,8 @@ dist-electron/
 .env*
 __pycache__/
 *.py[cod]
+
+.worktrees/
+build/runtime/
+build/worker-temp/
+.build-venv/

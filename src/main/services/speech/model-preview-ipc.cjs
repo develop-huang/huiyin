@@ -1,10 +1,11 @@
 const {spawn}=require('node:child_process');
 const fs=require('node:fs');
 const {resolveVoiceProfile}=require('./voice-profile.cjs');
-function registerModelPreview({ipcMain,isAuthorized,manager,pythonPath,workerPath,voiceDir}) {
+function registerModelPreview({ipcMain,isAuthorized,manager,pythonPath,workerPath,voiceDir,supported=true}) {
  let child=null; const channels=['huiyin:speech:status','huiyin:speech:preview'];
  ipcMain.handle(channels[0],e=>{
   if(!isAuthorized(e)) return {ok:false,error:'无权使用语音'};
+  if(!supported) return {ok:false,error:'Windows 暂不支持 MLX 语音合成试听。'};
   if(!manager.status('tts').ready) return {ok:false,error:'请选择或下载语音模型'};
   if(!fs.existsSync(pythonPath)) return {ok:false,error:'语音运行环境未安装'};
   const voice=resolveVoiceProfile(voiceDir);
@@ -13,6 +14,7 @@ function registerModelPreview({ipcMain,isAuthorized,manager,pythonPath,workerPat
  });
  ipcMain.handle(channels[1],e=>new Promise(resolve=>{
   if(!isAuthorized(e)) return resolve({ok:false,error:'无权使用语音'});
+  if(!supported) return resolve({ok:false,error:'Windows 暂不支持 MLX 语音合成试听。'});
   if(child) return resolve({ok:false,error:'语音正在生成，请稍候'});
   if(!manager.status('tts').ready || !fs.existsSync(pythonPath)) return resolve({ok:false,error:'语音模型或运行环境未准备好'});
   const voice=resolveVoiceProfile(voiceDir);

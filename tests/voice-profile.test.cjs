@@ -1,3 +1,4 @@
+const cleanup = require('./helpers/cleanup.cjs');
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
@@ -6,7 +7,7 @@ const os=require('node:os');
 const crypto=require('node:crypto');
 const {resolveVoiceProfile}=require('../src/main/services/speech/voice-profile.cjs');
 test('finds the local custom voice and rejects an altered reference instead of silently replacing it', t=>{
- const dir=fs.mkdtempSync(path.join(os.tmpdir(),'huiyin-voice-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'huiyin-voice-'));cleanup(t, ()=>fs.rmSync(dir,{recursive:true,force:true,maxRetries:10,retryDelay:50}));
  assert.equal(resolveVoiceProfile(dir,{expectedHash:'a'}).kind,'default');
  const audio=Buffer.from('synthetic reference');const hash=crypto.createHash('sha256').update(audio).digest('hex');
  fs.writeFileSync(path.join(dir,'xiaoxiaoguai_four_refs_v2.wav'),audio);

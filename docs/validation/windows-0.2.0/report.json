@@ -1,0 +1,153 @@
+{
+  "executable": "%USERPROFILE%\\AppData\\Local\\Programs\\Huiyin\\huiyin.exe",
+  "sample": "aishell.wav",
+  "profile": "<validation-workspace>\\validation\\profile",
+  "startedAt": "2026-12-24T01:37:04.614Z",
+  "stage": "complete",
+  "runtime": {
+    "ok": true,
+    "asr": {
+      "runtime": "faster-whisper（CPU · int8）",
+      "modelName": "faster-whisper-base",
+      "pythonPath": "%USERPROFILE%\\AppData\\Local\\Programs\\Huiyin\\resources\\runtime\\huiyin-asr\\huiyin-asr.exe",
+      "modelPath": "%USERPROFILE%\\AppData\\Roaming\\huiyin\\models\\faster-whisper-base",
+      "vadPath": "%USERPROFILE%\\AppData\\Local\\Programs\\Huiyin\\resources\\runtime\\huiyin-asr\\_internal\\faster_whisper\\assets\\silero_vad_v6.onnx",
+      "pythonPresent": true,
+      "modelPresent": true,
+      "vadPresent": true
+    },
+    "ttsCandidate": null
+  },
+  "models": {
+    "ok": true,
+    "supported": true,
+    "kind": "asr",
+    "name": "faster-whisper-base",
+    "ready": true,
+    "models": [
+      {
+        "id": "ct2-whisper-base",
+        "kind": "asr",
+        "name": "Whisper Base",
+        "size": "约 145 MB",
+        "description": "适合 CPU 的轻量多语言模型，推荐先用它开始听记。",
+        "badge": "推荐",
+        "tags": [
+          "本地",
+          "CPU",
+          "多语言"
+        ],
+        "installed": false,
+        "source": null,
+        "selected": false,
+        "job": null
+      },
+      {
+        "id": "ct2-whisper-small",
+        "kind": "asr",
+        "name": "Whisper Small",
+        "size": "约 485 MB",
+        "description": "识别效果更好，但 CPU 处理每段语音所需时间更长。",
+        "badge": "高质量",
+        "tags": [
+          "本地",
+          "CPU",
+          "多语言"
+        ],
+        "installed": false,
+        "source": null,
+        "selected": false,
+        "job": null
+      }
+    ],
+    "localModels": [
+      {
+        "id": "local:3d0399625fa09cbda8b18bc1cde73e8c1131b22dcb2382d7e7a0a00fa1a004c3",
+        "name": "faster-whisper-base",
+        "selected": true
+      }
+    ]
+  },
+  "unsupportedTtsExplained": true,
+  "mcpConfig": {
+    "command": "%USERPROFILE%\\AppData\\Local\\Programs\\Huiyin\\huiyin.exe",
+    "args": [
+      "%USERPROFILE%\\AppData\\Local\\Programs\\Huiyin\\resources\\app\\src\\main\\services\\agent\\mcp-server.cjs"
+    ],
+    "env": {
+      "ELECTRON_RUN_AS_NODE": "1",
+      "HUIYIN_MCP_DATABASE": "<validation-workspace>\\validation\\profile\\meetings\\huiyin.sqlite"
+    }
+  },
+  "tools": [
+    "get_current_meeting",
+    "get_meeting",
+    "list_meetings",
+    "start_meeting",
+    "stop_meeting"
+  ],
+  "codexVersion": "codex-cli 0.179.0",
+  "meetingId": "1798076226971-gvmvsqgihf6",
+  "assistantHomeMcp": true,
+  "duplicateStartRejected": true,
+  "current": {
+    "ok": true,
+    "meeting": {
+      "id": "1798076226971-gvmvsqgihf6",
+      "title": "Windows 安装验收（现成语音样本）",
+      "time": 1798076226972
+    },
+    "segments": [
+      {
+        "id": "1798076235501-d4444c49ke",
+        "text": "廣州市佛地產中間協會分析",
+        "time": 1798076235501
+      }
+    ],
+    "nextOffset": null
+  },
+  "stop": {
+    "ok": true,
+    "meeting": {
+      "id": "1798076226971-gvmvsqgihf6",
+      "title": "Windows 安装验收（现成语音样本）",
+      "time": 1798076226972
+    },
+    "message": "会议已结束，麦克风已停止，记录已保存。"
+  },
+  "saved": {
+    "meeting": {
+      "id": "1798076226971-gvmvsqgihf6",
+      "title": "Windows 安装验收（现成语音样本）",
+      "time": 1798076226972
+    },
+    "segments": [
+      {
+        "id": "1798076235501-d4444c49ke",
+        "text": "廣州市佛地產中間協會分析",
+        "time": 1798076235501
+      },
+      {
+        "id": "1798076236797-23pmpczo4jm",
+        "text": "廣州市",
+        "time": 1798076236797
+      }
+    ],
+    "nextOffset": null
+  },
+  "closedDesktopRejected": true,
+  "restartPersistence": true,
+  "physicalMicrophone": {
+    "ok": true,
+    "tracks": [
+      {
+        "label": "Default - 麦克风 (WO Mic Device)",
+        "state": "live"
+      }
+    ]
+  },
+  "passed": true,
+  "finishedAt": "2026-12-24T01:37:19.031Z",
+  "normalProfileRendererReady": true,
+  "normalProfileStatus": "当前没有正在听记的会议。"
+}

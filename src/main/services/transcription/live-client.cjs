@@ -2,8 +2,10 @@ const { spawn } = require('node:child_process');
 const { TextDecoder } = require('node:util');
 
 // One worker per listening session. All PCM and transcripts stay in memory.
-function createLiveClient({ pythonPath, workerPath, modelPath, vadPath, timeoutMs = 120000, maxPending = 8 }) {
-  const child = spawn(pythonPath, [workerPath, modelPath, vadPath], { shell: false, stdio: ['pipe', 'pipe', 'ignore'] });
+function createLiveClient({ pythonPath, workerPath, workerExecutable, workerArgs = [], modelPath, vadPath, timeoutMs = 120000, maxPending = 8 }) {
+  const executable = workerExecutable || pythonPath;
+  const args = [...(workerExecutable ? [] : [workerPath]), ...workerArgs, modelPath, vadPath];
+  const child = spawn(executable, args, { shell: false, windowsHide: true, env: {...process.env, PYTHONUTF8:'1', PYTHONIOENCODING:'utf-8'}, stdio: ['pipe', 'pipe', 'ignore'] });
   let active = null, queue = [], sequence = 0, pendingOutput = Buffer.alloc(0), timer, state = 'running';
   const closed = new Promise(resolve => child.once('close', resolve));
   const error = code => Object.assign(new Error(code), { code });

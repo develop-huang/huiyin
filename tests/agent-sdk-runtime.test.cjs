@@ -1,3 +1,4 @@
+const cleanup = require('./helpers/cleanup.cjs');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -7,7 +8,7 @@ const { createCodexRuntime } = require('../src/main/services/agent/codex-runtime
 
 test('uses configured endpoint and model with read-only tools and isolates conversations', async t => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'huiyin-sdk-test-'));
-  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  cleanup(t, () => fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
   const clients = [];
   class FakeCodex {
     constructor(options) { this.options = options; this.threads = []; clients.push(this); }
@@ -31,7 +32,7 @@ test('uses configured endpoint and model with read-only tools and isolates conve
 });
 
 test('switching the referenced meeting starts a separate SDK thread', async t => {
-  const home=fs.mkdtempSync(path.join(os.tmpdir(),'huiyin-context-'));t.after(()=>fs.rmSync(home,{recursive:true,force:true}));
+  const home=fs.mkdtempSync(path.join(os.tmpdir(),'huiyin-context-'));cleanup(t, ()=>fs.rmSync(home,{recursive:true,force:true,maxRetries:10,retryDelay:50}));
   const threads=[];
   class FakeCodex { startThread() { const thread={async run(){return {finalResponse:'ok'}}};threads.push(thread);return thread; } }
   const runtime=createCodexRuntime({home,executable:'/test/electron',database:'/test/db',Codex:FakeCodex});
@@ -43,7 +44,7 @@ test('switching the referenced meeting starts a separate SDK thread', async t =>
 });
 
 test('restores an SDK thread after the assistant runtime restarts', async t=>{
- const home=fs.mkdtempSync(path.join(os.tmpdir(),'huiyin-resume-'));t.after(()=>fs.rmSync(home,{recursive:true,force:true}));
+ const home=fs.mkdtempSync(path.join(os.tmpdir(),'huiyin-resume-'));cleanup(t, ()=>fs.rmSync(home,{recursive:true,force:true,maxRetries:10,retryDelay:50}));
  const stored=new Map(), resumed=[];
  class FakeCodex { startThread(){return {id:'thread-123',async run(){return {finalResponse:'ok'}}}}; resumeThread(id){resumed.push(id);return {id,async run(){return {finalResponse:'ok'}}}} }
  const options={home,executable:'/test/electron',database:'/test/db',Codex:FakeCodex,getThreadId:key=>stored.get(key),saveThreadId:(key,id)=>stored.set(key,id)};
@@ -54,7 +55,7 @@ test('restores an SDK thread after the assistant runtime restarts', async t=>{
 });
 
 test('streams assistant text and returns the completed answer', async t=>{
- const home=fs.mkdtempSync(path.join(os.tmpdir(),'huiyin-stream-'));t.after(()=>fs.rmSync(home,{recursive:true,force:true}));
+ const home=fs.mkdtempSync(path.join(os.tmpdir(),'huiyin-stream-'));cleanup(t, ()=>fs.rmSync(home,{recursive:true,force:true,maxRetries:10,retryDelay:50}));
  class FakeCodex { startThread(){ return {id:'t',async runStreamed(){return {events:(async function*(){yield {type:'item.updated',item:{type:'agent_message',text:'你'}};yield {type:'item.completed',item:{type:'agent_message',text:'你好'}};yield {type:'turn.completed'};})()}}};} }
  const runtime=createCodexRuntime({home,executable:'/test/electron',database:'/test/db',Codex:FakeCodex});const progress=[];
  const answer=await runtime.ask({config:{url:'https://example.com/v1',model:'m',key:'k'},conversationId:'c',question:'q',onProgress:text=>progress.push(text)});
@@ -62,7 +63,7 @@ test('streams assistant text and returns the completed answer', async t=>{
 });
 
 test('changing reasoning effort resumes the same thread with the selected option',async t=>{
- const home=fs.mkdtempSync(path.join(os.tmpdir(),'huiyin-effort-'));t.after(()=>fs.rmSync(home,{recursive:true,force:true}));
+ const home=fs.mkdtempSync(path.join(os.tmpdir(),'huiyin-effort-'));cleanup(t, ()=>fs.rmSync(home,{recursive:true,force:true,maxRetries:10,retryDelay:50}));
  const started=[],resumed=[];class FakeCodex {startThread(options){started.push(options);return {id:'thread-1',async run(){return {finalResponse:'ok'}}}} resumeThread(id,options){resumed.push({id,options});return {id,async run(){return {finalResponse:'ok'}}}}}
  const runtime=createCodexRuntime({home,executable:'/test/electron',database:'/test/db',Codex:FakeCodex});
  const args={config:{url:'https://example.com',model:'m',key:'k'},conversationId:'c',question:'q'};
@@ -72,7 +73,7 @@ test('changing reasoning effort resumes the same thread with the selected option
 
 test('finishes on turn.completed even if the SDK event stream stays open', async t => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'huiyin-turn-complete-'));
-  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  cleanup(t, () => fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
   let closed = false;
   class FakeCodex {
     startThread() {
@@ -98,7 +99,7 @@ test('finishes on turn.completed even if the SDK event stream stays open', async
 
 test('enables workspace instructions and skill discovery while retaining read-only controls', async t => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'huiyin-workspace-config-'));
-  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  cleanup(t, () => fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
   let options;
   class FakeCodex {
     constructor(value) { options = value; }

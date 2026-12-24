@@ -1,3 +1,4 @@
+const cleanup = require('./helpers/cleanup.cjs');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -10,32 +11,32 @@ const { createMeetingMcpConfig } = require('../src/main/services/agent/mcp-confi
 
 test('advertised development configuration connects and lists meeting tools', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'huiyin-mcp-config-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  cleanup(t, () => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
   const db = openOrmDatabase(path.join(dir, 'huiyin.sqlite'));
   db.initialize([{id:'example',title:'测试',time:1,notes:[]}], 'test');
-  t.after(() => db.close());
+  cleanup(t, () => db.close());
   const executable = require('electron');
   const info = createMeetingMcpConfig({executable, appDir:path.resolve(__dirname,'..'),dataDir:dir,isPackaged:false});
   const cfg = info.config.mcpServers['huiyin-meetings'];
   const client = new Client({name:'test',version:'1'});
   await client.connect(new StdioClientTransport({...cfg,env:{...process.env,...cfg.env}}));
-  t.after(() => client.close());
+  cleanup(t, () => client.close());
   assert.deepEqual((await client.listTools()).tools.map(t=>t.name).sort(),['get_current_meeting','get_meeting','list_meetings','start_meeting','stop_meeting']);
   const result=await client.callTool({name:'list_meetings',arguments:{}});
   assert.equal(JSON.parse(result.content[0].text).meetings[0].title,'测试');
 });
 test('packaged configuration connects to its local meeting server', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'huiyin-mcp-packaged-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  cleanup(t, () => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
   const db = openOrmDatabase(path.join(dir, 'huiyin.sqlite'));
   db.initialize([{id:'packaged-example',title:'安装版测试',time:1,notes:[]}], 'test');
-  t.after(() => db.close());
+  cleanup(t, () => db.close());
   const info = createMeetingMcpConfig({ executable: require('electron'), appDir: path.resolve(__dirname, '..'), dataDir: dir, isPackaged: true });
   assert.equal(info.available, true);
   const cfg = info.config.mcpServers['huiyin-meetings'];
   const client = new Client({name:'packaged-test',version:'1'});
   await client.connect(new StdioClientTransport({...cfg,env:{...process.env,...cfg.env}}));
-  t.after(() => client.close());
+  cleanup(t, () => client.close());
   assert.deepEqual((await client.listTools()).tools.map(t => t.name).sort(), ['get_current_meeting', 'get_meeting', 'list_meetings', 'start_meeting', 'stop_meeting']);
   const result = await client.callTool({name:'list_meetings',arguments:{}});
   assert.equal(JSON.parse(result.content[0].text).meetings[0].title, '安装版测试');
